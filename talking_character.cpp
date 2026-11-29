@@ -18,6 +18,11 @@ const char* const kVisemeNames[TalkingCharacter::kVisemes] = {
 constexpr float kAnimFrame = 0.017f;   // raylib's glTF animation sampling step (GLTF_ANIMDELAY, 17 ms)
 constexpr float kSettle = 0.8f;        // after the last word the shot holds this long
 constexpr float kEyeMaxTurn = 35.f * DEG2RAD;
+constexpr float kLowTeethDrop = 0.0045f, kLowTeethBack = 0.0015f;   // metres the lower teeth sit lower / further back (t413)
+constexpr float kLowTeethSide = 0.85f;                                // extra drop per metre from the midline (side teeth)
+constexpr float kUpTeethDrop = 0.0015f;                              // metres the upper teeth sit lower (t413)
+constexpr float kLowTeethSideBack = 0.25f;                            // and further back
+constexpr float kLowTeethIn = 0.08f;                                  // lower arch narrowed by 8% so the side teeth sit inside the corners
 
 int visemeIndex(const std::string& n) {
     for (int i = 0; i < TalkingCharacter::kVisemes; i++) if (n == kVisemeNames[i]) return i;
@@ -178,6 +183,7 @@ bool TalkingCharacter::load(const std::string& glb, const std::string& visemes, 
     }
     jawB_ = boneRot("jaw", true); headB_ = boneRot("head", true);
     lipUp_ = boneRot("special01", true); lipLo_ = boneRot("special04", true);   // upper / lower lip groups
+    lipLev_[0] = boneRot("levator05.L", true); lipLev_[1] = boneRot("levator05.R", true);
     lidUp_[0] = boneRot("orbicularis03.L", false); lidUp_[1] = boneRot("orbicularis03.R", false);
     lidLo_[0] = boneRot("orbicularis04.L", false); lidLo_[1] = boneRot("orbicularis04.R", false);
     brows_[0] = boneRot("oculi01.L", false); brows_[1] = boneRot("oculi01.R", false);
@@ -290,6 +296,38 @@ bool TalkingCharacter::loadMorphs(const std::string& path) {
         double sy = 0;
         for (int v = 0; v < lm.vertexCount; v++) sy += lm.vertices[v * 3 + 1];
         const float mouthY = lm.vertexCount > 0 ? (float)(sy / lm.vertexCount) : 0.f;
+        // t413: no bottom teeth while she talks. Seat the lower teeth a little lower and further back so the
+        // lower lip always covers them; they still ride the jaw and keep their shape keys.
+        auto lowerTooth = [&](const Mesh& tm, int v) {   // lower teeth = the vertices skinned mostly to the jaw
+            if (!tm.boneIds || !tm.boneWeights || jawB_.bone < 0) return tm.vertices[v * 3 + 1] < mouthY - 0.001f;
+            float w = 0;
+            for (int j = 0; j < 4; j++) if (tm.boneIds[v * 4 + j] == jawB_.bone) w += tm.boneWeights[v * 4 + j];
+            return w > 0.5f;
+        };
+        for (int m = 0; m < model_.meshCount; m++) {
+            if (kind_[m] != Teeth) continue;
+            Mesh& tm = model_.meshes[m];
+            MorphMesh* mmT = nullptr;
+            for (MorphMesh& mm : morphs_) if (mm.mesh == m) mmT = &mm;
+            std::vector<int> slotOf;
+            if (mmT) { slotOf.assign(tm.vertexCount, -1); for (std::size_t i = 0; i < mmT->verts.size(); i++) slotOf[mmT->verts[i]] = (int)i; }
+            double sx = 0; int nl = 0;
+            for (int v = 0; v < tm.vertexCount; v++) if (lowerTooth(tm, v)) { sx += tm.vertices[v * 3]; nl++; }
+            const float cx = nl ? (float)(sx / nl) : 0.f;
+            for (int v = 0; v < tm.vertexCount; v++) {
+                if (!lowerTooth(tm, v)) {   // upper teeth: a touch lower so their edges show when she talks
+                    tm.vertices[v * 3 + 1] -= kUpTeethDrop;
+                    if (mmT && slotOf[v] >= 0) mmT->base[slotOf[v] * 3 + 1] -= kUpTeethDrop;
+                    continue;
+                }
+                // the side teeth sit deeper: they are what shows through the open mouth corners
+                const float dy = kLowTeethDrop + kLowTeethSide * std::fabs(tm.vertices[v * 3] - cx);
+                const float dx = -kLowTeethIn * (tm.vertices[v * 3] - cx);   // and tuck in a little toward the midline
+                const float dz = kLowTeethBack + kLowTeethSideBack * std::fabs(tm.vertices[v * 3] - cx);
+                tm.vertices[v * 3] += dx; tm.vertices[v * 3 + 1] -= dy; tm.vertices[v * 3 + 2] -= dz;
+                if (mmT && slotOf[v] >= 0) { mmT->base[slotOf[v] * 3] += dx; mmT->base[slotOf[v] * 3 + 1] -= dy; mmT->base[slotOf[v] * 3 + 2] -= dz; }
+            }
+        }
         for (MorphMesh& mm : morphs_) {
             const float k = kind_[mm.mesh] == Teeth ? 0.55f : 0.45f;
             for (Target& tg : mm.targets) {
@@ -409,7 +447,7 @@ constexpr float kAttack = 0.06f, kRelease = 0.09f;
 constexpr float kJawMax = 7.5f * DEG2RAD;
 constexpr float kLowLipUp = 0.0065f, kLowLipFwd = 0.0010f;   // metres the lower lip rides up / forward at full jaw
 constexpr float kLowLipUpTalk = 0.0018f;                       // and on the near-closed talking shapes (E I DD kk CH SS)
-constexpr float kUpLipLift = 0.0010f, kUpLipLiftEI = 0.0012f;  // upper lip lift on open vowels / E-I-S: a little upper tooth edge
+constexpr float kUpLipLift = 0.0032f, kUpLipLiftEI = 0.0030f;  // upper lip lift on open vowels / E-I-S: upper teeth show (t413)
 constexpr float kLidClose = 30.f * DEG2RAD, kLidLowUp = 6.f * DEG2RAD;
 constexpr float kBrowLift = 0.0035f;         // metres
 constexpr float kNodMax = 3.0f * DEG2RAD;
@@ -494,6 +532,7 @@ void TalkingCharacter::animateFace(float dt, float t) {
     const Vector3 upLip = Vector3Scale(up, jaw_ * kUpLipLift + ei * kUpLipLiftEI);
     const Vector3 lowLip = Vector3Add(Vector3Scale(up, jaw_ * kLowLipUp + ei * kLowLipUpTalk), Vector3Scale(fwd, jaw_ * kLowLipFwd));
     for (int i : lipUp_.moved) pose_[i].translation = Vector3Add(pose_[i].translation, upLip);
+    for (const BoneRot& b : lipLev_) for (int i : b.moved) pose_[i].translation = Vector3Add(pose_[i].translation, upLip);   // upper-lip sides
     for (int i : lipLo_.moved) pose_[i].translation = Vector3Add(pose_[i].translation, lowLip);
 
     // Blinks every 2.4-5.6 s (sometimes a double), quick close, slower open.

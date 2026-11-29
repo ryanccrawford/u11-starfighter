@@ -66,7 +66,7 @@ private:
     float envRate_ = 100.f;
     float jaw_ = 0, nod_ = 0, brow_ = 0, envFast_ = 0, envSlow_ = 0, blinkT_ = -1, nextBlink_ = 2.2f;
     unsigned rng_ = 0x5EED1234u;
-    BoneRot jawB_, headB_, lipUp_, lipLo_, lidUp_[2], lidLo_[2], brows_[4];
+    BoneRot jawB_, headB_, lipUp_, lipLo_, lipLev_[2], lidUp_[2], lidLo_[2], brows_[4];
     std::vector<Key> keys_;
     float blend_ = 0.06f, trackLen_ = 0;
     Shader shader_{};
