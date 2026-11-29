@@ -200,10 +200,13 @@ bool TalkingCharacter::load(const std::string& glb, const std::string& visemes, 
     // warm key high on her right, soft cool fill from the camera side, bright cool rim from behind.
     auto set3 = [&](const char* n, Vector3 v) { SetShaderValue(shader_, GetShaderLocation(shader_, n), &v, SHADER_UNIFORM_VEC3); };
     // t411: softer rig: about a quarter less light overall, key:fill near 2:1, gentler rim
-    set3("keyDir", Vector3Normalize({-0.62f, 0.55f, 0.66f}));  set3("keyCol", {1.02f, 0.92f, 0.81f});
-    set3("fillDir", Vector3Normalize({0.85f, 0.12f, 0.60f}));  set3("fillCol", {0.44f, 0.46f, 0.52f});
-    set3("rimDir", Vector3Normalize({0.45f, 0.45f, -0.80f}));  set3("rimCol", {0.85f, 0.93f, 1.12f});
-    set3("ambient", {0.034f, 0.036f, 0.046f});
+    // t414: every light (and so its specular / terminator / glint terms) a further 25% dimmer, same ratios
+    constexpr float kLightScale = 0.75f;
+    auto sc = [&](Vector3 v) { return Vector3Scale(v, kLightScale); };
+    set3("keyDir", Vector3Normalize({-0.62f, 0.55f, 0.66f}));  set3("keyCol", sc({1.02f, 0.92f, 0.81f}));
+    set3("fillDir", Vector3Normalize({0.85f, 0.12f, 0.60f}));  set3("fillCol", sc({0.44f, 0.46f, 0.52f}));
+    set3("rimDir", Vector3Normalize({0.45f, 0.45f, -0.80f}));  set3("rimCol", sc({0.85f, 0.93f, 1.12f}));
+    set3("ambient", sc({0.034f, 0.036f, 0.046f}));
     for (int i = 0; i < model_.materialCount; i++) model_.materials[i].shader = shader_;
     if (IsAudioDeviceReady() && FileExists(voice.c_str())) {
         voice_ = LoadMusicStream(voice.c_str());
@@ -393,7 +396,7 @@ void TalkingCharacter::start(float idleLead) {
     if (!loaded_) return;
     float w[kVisemes] = {};
     std::fill(std::begin(smooth_), std::end(smooth_), 0.f);
-    jaw_ = nod_ = brow_ = envFast_ = envSlow_ = 0; blinkT_ = -1; nextBlink_ = 2.2f;
+    jaw_ = nod_ = brow_ = envFast_ = envSlow_ = 0; blinkT_ = -1; nextBlink_ = 1.6f;
     applyMorphs(w);
     poseIdle(); aimEyes(); skin();
 }
@@ -535,14 +538,14 @@ void TalkingCharacter::animateFace(float dt, float t) {
     for (const BoneRot& b : lipLev_) for (int i : b.moved) pose_[i].translation = Vector3Add(pose_[i].translation, upLip);   // upper-lip sides
     for (int i : lipLo_.moved) pose_[i].translation = Vector3Add(pose_[i].translation, lowLip);
 
-    // Blinks every 2.4-5.6 s (sometimes a double), quick close, slower open.
+    // t414: blinks every 1.6-3.9 s (about 30% more often than 2.4-5.6 s; sometimes a double), quick close, slower open.
     if (blinkT_ < 0) {
         nextBlink_ -= dt;
         if (nextBlink_ <= 0) {
             blinkT_ = 0;
             rng_ = rng_ * 1664525u + 1013904223u;
             const float r = (float)(rng_ >> 8) / 16777216.f;
-            nextBlink_ = r < 0.15f ? 0.35f : 2.4f + 3.2f * r;
+            nextBlink_ = r < 0.15f ? 0.35f : 1.6f + 2.3f * r;
         }
     }
     float c = 0;
