@@ -75,7 +75,7 @@ private:
     int locShipShK_ = -1;   // t407 (PC): the player ship's soft sun shadow on the trench
     // t423 (PC): that shadow is the ship's silhouette seen from the sun (texture unit kSilUnit while the trench draws)
     static constexpr int kSilUnit = 13;
-    RenderTexture2D silRt_{}; Shader silSh_{}; Material silMat_{}; bool silTried_ = false, silOk_ = false, silBound_ = false;
+    RenderTexture2D silRt_{}, silRtPair_[2]{}; int silCur_ = 0; Mesh silMesh_{}; Shader silSh_{}; Material silMat_{}; bool silTried_ = false, silOk_ = false, silBound_ = false;
     Vector3 silCen_{}, silX_{}, silY_{}; float silE_ = 1.f, silHalf_ = 1.f, silModelHalf_ = 0.f; Vector3 silMn_{}, silMx_{};
     int locSil_ = -1, locSilCen_ = -1, locSilX_ = -1, locSilY_ = -1, locSilE_ = -1, locSilR_ = -1;
     void renderShipSilhouette();

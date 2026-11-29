@@ -1979,9 +1979,12 @@ out vec4 o; void main(){ o = vec4(1.0); })";
         silSh_ = LoadShaderFromMemory(kVS, kFS2);
         if (silSh_.id > 0 && silSh_.id != rlGetShaderIdDefault()) {
             silMat_ = LoadMaterialDefault(); silMat_.shader = silSh_;
-            silRt_ = LoadRenderTexture(1024, 1024);   // tuner silRes 1024
-            SetTextureFilter(silRt_.texture, TEXTURE_FILTER_BILINEAR);
-            SetTextureWrap(silRt_.texture, TEXTURE_WRAP_CLAMP);
+            for (RenderTexture2D& rt : silRtPair_) {   // tuner silRes 1024; two, alternating (no stall on the one in flight)
+                rt = LoadRenderTexture(1024, 1024);
+                SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR);
+                SetTextureWrap(rt.texture, TEXTURE_WRAP_CLAMP);
+            }
+            silRt_ = silRtPair_[0];
         } else silSh_ = {};
     }
     if (silRt_.id == 0) return;
@@ -2010,6 +2013,7 @@ out vec4 o; void main(){ o = vec4(1.0); })";
     const Vector3 ay = Vector3Normalize(Vector3CrossProduct(ax, L));
     silCen_ = cen; silX_ = ax; silY_ = ay; silE_ = half * 1.05f; silHalf_ = half * 0.5f;
     rlDrawRenderBatchActive();
+    silCur_ ^= 1; silRt_ = silRtPair_[silCur_];
     BeginTextureMode(silRt_);
     ClearBackground(BLANK);
     rlDisableDepthTest(); rlDisableBackfaceCulling();
@@ -2017,8 +2021,8 @@ out vec4 o; void main(){ o = vec4(1.0); })";
     SetShaderValue(silSh_, GetShaderLocation(silSh_, "ax"), &silX_, SHADER_UNIFORM_VEC3);
     SetShaderValue(silSh_, GetShaderLocation(silSh_, "ay"), &silY_, SHADER_UNIFORM_VEC3);
     SetShaderValue(silSh_, GetShaderLocation(silSh_, "E"), &silE_, SHADER_UNIFORM_FLOAT);
-    for (int i = 0; i < player_.meshCount; i++)
-        if (player_.meshes[i].vertexCount > 0) DrawMesh(player_.meshes[i], silMat_, W);
+    if (silMesh_.vertexCount == 0) silMesh_ = Render3D::buildSilhouetteMesh(player_);   // one draw call
+    if (silMesh_.vertexCount > 0) DrawMesh(silMesh_, silMat_, W);
     rlDrawRenderBatchActive();
     EndTextureMode();
 #if defined(_WIN32)

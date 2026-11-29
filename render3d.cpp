@@ -3980,6 +3980,39 @@ Vector2 Render3D::groundLocal(float gx, float gy, float groundZ) const {
     return view_.toLocal(GetWorldToScreen(r, renderCamera()));
 }
 
+Mesh Render3D::buildSilhouetteMesh(const Model& m) {
+    Mesh out{};
+#if !defined(__aarch64__)
+    std::vector<float> v;
+    for (int i = 0; i < m.meshCount; i++) {
+        const Mesh& s = m.meshes[i];
+        if (s.vertexCount <= 0 || s.triangleCount <= 0 || !s.vertices) continue;   // hidden parts (exhaust cones) stay out
+        const int tc = s.indices ? s.triangleCount : s.vertexCount / 3;
+        for (int t = 0; t < tc * 3; t++) {
+            const int k = s.indices ? s.indices[t] : t;
+            if (k < 0 || k >= s.vertexCount) continue;
+            v.insert(v.end(), {s.vertices[k * 3], s.vertices[k * 3 + 1], s.vertices[k * 3 + 2]});
+        }
+    }
+    if (v.size() < 9) return out;
+    out.vertexCount = (int)(v.size() / 3) / 3 * 3;
+    out.triangleCount = out.vertexCount / 3;
+    out.vertices = (float*)MemAlloc((unsigned)(out.vertexCount * 3 * sizeof(float)));
+    memcpy(out.vertices, v.data(), (size_t)out.vertexCount * 3 * sizeof(float));
+    UploadMesh(&out, false);
+#else
+    (void)m;
+#endif
+    return out;
+}
+
+const Mesh& Render3D::silMeshFor(const Model* m) {
+    const void* key = m->meshes;
+    auto it = silMesh_.find(key);
+    if (it == silMesh_.end()) it = silMesh_.emplace(key, buildSilhouetteMesh(*m)).first;
+    return it->second;
+}
+
 void Render3D::renderShadowAtlas() {
 #if !defined(__aarch64__)
     if (planet_) planet_->setSilhouetteAtlas({});
@@ -3999,9 +4032,12 @@ out vec4 o; void main(){ o = vec4(1.0); })";
             silLocTile_ = GetShaderLocation(silSh_, "tile"); silLocCen_ = GetShaderLocation(silSh_, "cen");
             silLocSun_ = GetShaderLocation(silSh_, "sunL"); silLocUpL_ = GetShaderLocation(silSh_, "upLMin");
             silMat_ = LoadMaterialDefault(); silMat_.shader = silSh_;
-            silRt_ = LoadRenderTexture(2048, 2048);
-            SetTextureFilter(silRt_.texture, TEXTURE_FILTER_BILINEAR);
-            SetTextureWrap(silRt_.texture, TEXTURE_WRAP_CLAMP);
+            for (RenderTexture2D& rt : silRtPair_) {   // two, alternating: never draw into the one the last frame still samples
+                rt = LoadRenderTexture(2048, 2048);
+                SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR);
+                SetTextureWrap(rt.texture, TEXTURE_WRAP_CLAMP);
+            }
+            silRt_ = silRtPair_[0];
         } else silSh_ = {};
         fprintf(stderr, "SHADOW silhouette atlas %s\n", silRt_.id > 0 ? "ready (2048, player 1024, others 128)" : "unavailable (ellipse shadows)");
     }
@@ -4032,6 +4068,7 @@ out vec4 o; void main(){ o = vec4(1.0); })";
     if (silSrc_.empty() || silSrc_.size() != craftShadows_.size()) return;
     constexpr int kAtlas = 2048, kBig = 1024, kSmall = 128;
     rlDrawRenderBatchActive();
+    silCur_ ^= 1; silRt_ = silRtPair_[silCur_];
     BeginTextureMode(silRt_);
     ClearBackground(BLANK);
     rlDisableDepthTest(); rlDisableBackfaceCulling();
@@ -4058,9 +4095,10 @@ out vec4 o; void main(){ o = vec4(1.0); })";
         SetShaderValue(silSh_, silLocTile_, tile, SHADER_UNIFORM_VEC4);
         SetShaderValue(silSh_, silLocCen_, &s.cen, SHADER_UNIFORM_VEC3);
         rlScissor(x, y, size, size);
-        for (int p = 0; p < s.n; p++)
-            for (int k = 0; k < s.m[p]->meshCount; k++)
-                if (s.m[p]->meshes[k].vertexCount > 0) DrawMesh(s.m[p]->meshes[k], silMat_, s.M[p]);
+        for (int p = 0; p < s.n; p++) {
+            const Mesh& mm = silMeshFor(s.m[p]);
+            if (mm.vaoId > 0 || mm.vboId) DrawMesh(mm, silMat_, s.M[p]);
+        }
         rlDrawRenderBatchActive();
         c.tu = (float)x / kAtlas; c.tv = (float)y / kAtlas; c.ts = (float)size / kAtlas;
     }

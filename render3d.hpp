@@ -191,6 +191,8 @@ public:
     void addGroundShadowCaster(Vector2 local, float sizePx, float depth, bool player, int model, float pitch, float roll);
     // t423 (PC): render the casters' (and ground guns') silhouettes into the atlas. Before the frame's 2D / scissor pass.
     void renderShadowAtlas();
+    // t423 (PC): all of a model's visible meshes as one position-only mesh (one draw call per silhouette)
+    static Mesh buildSilhouetteMesh(const Model& m);
     const Camera3D& renderCamera() const { return rcamOn_ ? rcam_ : cam_; }
     Vector3 worldOf(Vector2 local, float depth = 0.f) const { return toWorld(local, depth); }
     void setProfileRoll(float r) { profile_ = r; }  // extra hull roll about the nose (approach side phase)
@@ -248,8 +250,10 @@ private:
     std::vector<PlanetRenderer::CraftCaster> craftShadows_;
     struct SilSrc { Model* m[3]{}; Matrix M[3]{}; int n = 0; Vector3 cen{}; bool player = false; };   // t423 (PC)
     std::vector<SilSrc> silSrc_;           // parallel to craftShadows_ (casters added with a model)
-    RenderTexture2D silRt_{}; Shader silSh_{}; Material silMat_{}; bool silTried_ = false;
+    RenderTexture2D silRt_{}, silRtPair_[2]{}; int silCur_ = 0; Shader silSh_{}; Material silMat_{}; bool silTried_ = false;
     int silLocTile_ = -1, silLocCen_ = -1, silLocSun_ = -1, silLocUpL_ = -1;
+    std::map<const void*, Mesh> silMesh_;   // merged silhouette meshes, per model (keyed by its mesh array: stable when em_ grows)
+    const Mesh& silMeshFor(const Model* m);
     bool framed_ = false;                  // beginFrame has run once (silhouette casters use its camera)
     int groundShadowQuality_ = 0;
     // ---- player glass / chrome (PC): environment-mapped metal + sorted transparent canopy ----
