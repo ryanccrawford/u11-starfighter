@@ -45,7 +45,7 @@ uniform vec3 keyDir; uniform vec3 keyCol;
 uniform vec3 fillDir; uniform vec3 fillCol;
 uniform vec3 rimDir; uniform vec3 rimCol;
 uniform vec3 ambient;
-uniform int kind;        // 0 skin, 1 eye, 2 hair/brow/lash card, 3 cloth, 4 mouth interior, 5 cornea (additive glint)
+uniform int kind;        // 0 skin, 1 eye, 2 hair/brow/lash card, 3 cloth, 4 mouth interior, 5 cornea (additive glint), 6 teeth
 uniform float alphaCut;
 uniform float occl;      // mouth interior: how much of the studio light reaches it
 out vec4 finalColor;
@@ -55,19 +55,21 @@ void main() {
     if (tex.a < alphaCut) discard;
     vec3 alb = pow(tex.rgb, vec3(2.2));
     if (kind == 1) alb *= vec3(0.86, 0.84, 0.82);   // sclera: off-white, never paper-white
+    if (kind == 6) alb = mix(alb, vec3(dot(alb, vec3(0.3333))) * vec3(1.0, 0.97, 0.92), 0.4) * 1.12;   // teeth: less grey, still ivory
+    int kd = kind == 6 ? 4 : kind;   // teeth shade as mouth interior
     vec3 N = normalize(fragNormal);
     vec3 V = normalize(viewPos - fragPos);
-    if (kind == 5) {   // clear cornea over the iris: only the studio lights' reflections, added on top
+    if (kd == 5) {   // clear cornea over the iris: only the studio lights' reflections, added on top
         vec3 g = keyCol * pow(max(dot(N, normalize(keyDir + V)), 0.0), 600.0) * 1.4
                + fillCol * pow(max(dot(N, normalize(fillDir + V)), 0.0), 300.0) * 0.8
                + rimCol * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.08;
         finalColor = vec4(g, 1.0);
         return;
     }
-    if (kind >= 2 && kind <= 3 && dot(N, V) < 0.0) N = -N;   // two-sided cards / fabric
-    float wrap = kind == 0 ? 0.35 : (kind == 2 ? 0.5 : 0.12);
-    float shin = kind == 1 ? 160.0 : (kind == 0 ? 24.0 : (kind == 2 ? 48.0 : (kind == 4 ? 60.0 : 14.0)));
-    float spec = kind == 1 ? 1.4 : (kind == 0 ? 0.10 : (kind == 2 ? 0.16 : (kind == 4 ? 0.3 : 0.05)));
+    if (kd >= 2 && kd <= 3 && dot(N, V) < 0.0) N = -N;   // two-sided cards / fabric
+    float wrap = kd == 0 ? 0.6 : (kd == 2 ? 0.6 : 0.3);   // t411: softer terminator (half-Lambert-like)
+    float shin = kd == 1 ? 120.0 : (kd == 0 ? 10.0 : (kd == 2 ? 32.0 : (kd == 4 ? 28.0 : 10.0)));   // t411: broader, rougher highlights
+    float spec = kd == 1 ? 1.0 : (kd == 0 ? 0.045 : (kd == 2 ? 0.10 : (kd == 4 ? 0.14 : 0.03)));
     vec3 c = ambient * alb;
     float dk = wrapDiff(N, keyDir, wrap);
     c += alb * keyCol * dk;
@@ -76,9 +78,9 @@ void main() {
     c += fillCol * spec * 0.35 * pow(max(dot(N, normalize(fillDir + V)), 0.0), shin);
     float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
     vec3 rim = rimCol * fres * max(dot(N, rimDir) + 0.35, 0.0);
-    if (kind == 2) rim *= 0.35 * mix(vec3(1.0), alb * 2.5, 0.7);   // hair: soft golden edge, not a white sheet
-    c += rim * (kind == 1 ? 0.15 : (kind == 4 ? 0.0 : 1.0));
-    if (kind == 0) c += alb * vec3(0.32, 0.07, 0.03) * keyCol * max(0.0, 0.45 - abs(dot(N, keyDir)));   // warm terminator (skin)
+    if (kd == 2) rim *= 0.35 * mix(vec3(1.0), alb * 2.5, 0.7);   // hair: soft golden edge, not a white sheet
+    c += rim * (kd == 1 ? 0.1 : (kd == 4 ? 0.0 : 0.6));   // t411: subtler rim
+    if (kd == 0) c += alb * vec3(0.20, 0.05, 0.02) * keyCol * max(0.0, 0.5 - abs(dot(N, keyDir)));   // warm terminator (skin)
     c *= occl;
     c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
     finalColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
@@ -174,6 +176,12 @@ bool TalkingCharacter::load(const std::string& glb, const std::string& visemes, 
         if (std::strcmp(model_.bones[b].name, "eye.L") == 0) eyeL_ = b;
         if (std::strcmp(model_.bones[b].name, "eye.R") == 0) eyeR_ = b;
     }
+    jawB_ = boneRot("jaw", true); headB_ = boneRot("head", true);
+    lipUp_ = boneRot("special01", true); lipLo_ = boneRot("special04", true);   // upper / lower lip groups
+    lidUp_[0] = boneRot("orbicularis03.L", false); lidUp_[1] = boneRot("orbicularis03.R", false);
+    lidLo_[0] = boneRot("orbicularis04.L", false); lidLo_[1] = boneRot("orbicularis04.R", false);
+    brows_[0] = boneRot("oculi01.L", false); brows_[1] = boneRot("oculi01.R", false);
+    brows_[2] = boneRot("oculi02.L", false); brows_[3] = boneRot("oculi02.R", false);
     kind_.assign(model_.meshCount, Skin); occl_.assign(model_.meshCount, 1.f); visible_.assign(model_.meshCount, 1);
     if (!loadMorphs(glb)) fprintf(stderr, "TALK no viseme morphs in %s (mouth stays still)\n", glb.c_str());
     if (!loadTrack(visemes)) fprintf(stderr, "TALK missing mouth track %s\n", visemes.c_str());
@@ -185,10 +193,11 @@ bool TalkingCharacter::load(const std::string& glb, const std::string& visemes, 
     // Studio rig in the character's space (Y up, she faces +Z, camera at her front-left, slightly above):
     // warm key high on her right, soft cool fill from the camera side, bright cool rim from behind.
     auto set3 = [&](const char* n, Vector3 v) { SetShaderValue(shader_, GetShaderLocation(shader_, n), &v, SHADER_UNIFORM_VEC3); };
-    set3("keyDir", Vector3Normalize({-0.62f, 0.55f, 0.66f}));  set3("keyCol", {1.62f, 1.44f, 1.24f});
-    set3("fillDir", Vector3Normalize({0.85f, 0.12f, 0.60f}));  set3("fillCol", {0.17f, 0.21f, 0.30f});
-    set3("rimDir", Vector3Normalize({0.45f, 0.45f, -0.80f}));  set3("rimCol", {1.55f, 1.70f, 2.05f});
-    set3("ambient", {0.025f, 0.027f, 0.036f});
+    // t411: softer rig: about a quarter less light overall, key:fill near 2:1, gentler rim
+    set3("keyDir", Vector3Normalize({-0.62f, 0.55f, 0.66f}));  set3("keyCol", {1.02f, 0.92f, 0.81f});
+    set3("fillDir", Vector3Normalize({0.85f, 0.12f, 0.60f}));  set3("fillCol", {0.44f, 0.46f, 0.52f});
+    set3("rimDir", Vector3Normalize({0.45f, 0.45f, -0.80f}));  set3("rimCol", {0.85f, 0.93f, 1.12f});
+    set3("ambient", {0.034f, 0.036f, 0.046f});
     for (int i = 0; i < model_.materialCount; i++) model_.materials[i].shader = shader_;
     if (IsAudioDeviceReady() && FileExists(voice.c_str())) {
         voice_ = LoadMusicStream(voice.c_str());
@@ -237,8 +246,8 @@ bool TalkingCharacter::loadMorphs(const std::string& path) {
             if (lo.find("cornea") != std::string::npos) kind = Cornea;
             else if (lo.find("eyebrow") != std::string::npos || lo.find("eyelash") != std::string::npos || lo.find("hair") != std::string::npos) kind = Card;
             else if (lo.find("high-poly") != std::string::npos || lo.find("eye") != std::string::npos) kind = Eye;
-            else if (lo.find("teeth") != std::string::npos) { kind = Mouth; occl_[m] = 0.80f; }
-            else if (lo.find("tongue") != std::string::npos) { kind = Mouth; occl_[m] = 0.48f; }
+            else if (lo.find("teeth") != std::string::npos) { kind = Teeth; occl_[m] = 0.78f; }
+            else if (lo.find("tongue") != std::string::npos) { kind = Mouth; occl_[m] = 0.26f; }
             else if (lo.find("lingerie") != std::string::npos || lo.find("bra") != std::string::npos || lo.find("thong") != std::string::npos) kind = Cloth;
             kind_[m] = kind;
             // Off-frame in a head-and-shoulders shot: neither skinned nor drawn (no geometry is removed).
@@ -276,7 +285,7 @@ bool TalkingCharacter::loadMorphs(const std::string& path) {
 }
 
 bool TalkingCharacter::loadTrack(const std::string& path) {
-    keys_.clear(); trackLen_ = 0;
+    keys_.clear(); env_.clear(); trackLen_ = 0;
     std::ifstream f(path);
     if (!f) return false;
     try {
@@ -291,6 +300,7 @@ bool TalkingCharacter::loadTrack(const std::string& path) {
             keys_.push_back(key);
         }
         trackLen_ = j.value("duration", keys_.empty() ? 0.f : keys_.back().t);
+        if (j.contains("env")) { env_ = j["env"].get<std::vector<float>>(); envRate_ = std::max(1.f, j.value("envRate", 100.f)); }
     } catch (const std::exception& e) { fprintf(stderr, "TALK bad mouth track %s: %s\n", path.c_str(), e.what()); keys_.clear(); return false; }
     return !keys_.empty();
 }
@@ -326,6 +336,8 @@ void TalkingCharacter::start(float idleLead) {
     voicePlaying_ = false;
     if (!loaded_) return;
     float w[kVisemes] = {};
+    std::fill(std::begin(smooth_), std::end(smooth_), 0.f);
+    jaw_ = nod_ = brow_ = envFast_ = envSlow_ = 0; blinkT_ = -1; nextBlink_ = 2.2f;
     applyMorphs(w);
     poseIdle(); aimEyes(); skin();
 }
@@ -343,6 +355,7 @@ bool TalkingCharacter::finished() const { return !loaded_ || stopped_ || voiceCl
 void TalkingCharacter::update(float dt) {
     if (!loaded_) return;
     const bool before = voiceClock_ < 0;
+    const float prevClock = voiceClock_;
     clock_ += dt; idleT_ += dt;
     if (before) {
         voiceClock_ = clock_ - idleLead_;
@@ -356,10 +369,130 @@ void TalkingCharacter::update(float dt) {
             else voiceClock_ += err * std::fmin(1.f, dt * 4.f);
         } else voicePlaying_ = false;
     }
-    float w[kVisemes];
-    sampleWeights(stopped_ ? -1.f : voiceClock_, w);
-    applyMorphs(w);
-    poseIdle(); aimEyes(); skin();
+    if (prevClock < 0 && voiceClock_ >= 0) fprintf(stderr, "TALK line start (voice=%d)\n", voicePlaying_ ? 1 : 0);
+    if (prevClock < lineLen_ && voiceClock_ >= lineLen_) fprintf(stderr, "TALK line end %.2fs\n", lineLen_);
+    poseIdle();
+    animateFace(dt, voiceClock_);
+    aimEyes(); skin();
+}
+
+namespace {
+// t409-t410: mouth tuning. Viseme order: sil PP FF TH DD kk CH SS nn RR aa E I O U.
+enum { kSil, kPP, kFF, kTH, kDD, kKK, kCH, kSS, kNN, kRR, kAA, kE, kI, kO, kU };
+// Per-viseme gains. The shapes that pull the lips back off the teeth (DD kk CH SS E I) stay low;
+// openness comes from the jaw with relaxed lips instead. Only the round vowels may overdrive a little.
+constexpr float kGain[TalkingCharacter::kVisemes] = {0.f, 1.0f, 0.9f, 0.7f, 0.32f, 0.3f, 0.32f, 0.26f, 0.6f, 0.65f,
+                                                     0.75f, 0.32f, 0.28f, 1.0f, 1.0f};
+// How far each smoothed shape drops the jaw (0..1 of kJawMax).
+constexpr float kJawOpen[TalkingCharacter::kVisemes] = {0.f, 0.f, 0.05f, 0.3f, 0.25f, 0.3f, 0.25f, 0.1f, 0.25f, 0.35f,
+                                                        1.0f, 0.6f, 0.45f, 0.85f, 0.5f};
+constexpr float kLead = 0.045f;              // mouth shapes start a little before their sound (coarticulation)
+constexpr float kAttack = 0.06f, kRelease = 0.09f;
+constexpr float kJawMax = 8.5f * DEG2RAD;
+constexpr float kLipCoverUp = 0.0026f, kLipCoverLow = 0.0018f;   // metres the lips close over the teeth at full jaw
+constexpr float kLidClose = 30.f * DEG2RAD, kLidLowUp = 6.f * DEG2RAD;
+constexpr float kBrowLift = 0.0035f;         // metres
+constexpr float kNodMax = 3.0f * DEG2RAD;
+float follow(float cur, float tgt, float dt, float up, float down) { return cur + (tgt - cur) * (1.f - std::exp(-dt / (tgt > cur ? up : down))); }
+float smooth01(float a, float b, float x) { x = std::clamp((x - a) / (b - a), 0.f, 1.f); return x * x * (3 - 2 * x); }
+}  // namespace
+
+TalkingCharacter::BoneRot TalkingCharacter::boneRot(const char* name, bool withChildren) const {
+    BoneRot r;
+    for (int b = 0; b < model_.boneCount; b++) if (std::strcmp(model_.bones[b].name, name) == 0) { r.bone = b; break; }
+    if (r.bone < 0) return r;
+    r.moved.push_back(r.bone);
+    if (withChildren)
+        for (int b = 0; b < model_.boneCount; b++)
+            for (int p = model_.bones[b].parent; p >= 0; p = model_.bones[p].parent)
+                if (p == r.bone) { r.moved.push_back(b); break; }
+    return r;
+}
+
+// raylib keeps animation poses in model space: turn a bone (and the bones under it) about its own head.
+void TalkingCharacter::rotateAbout(const BoneRot& b, const Quaternion& q) {
+    if (b.bone < 0) return;
+    const Vector3 pivot = pose_[b.bone].translation;
+    for (int i : b.moved) {
+        Transform& t = pose_[i];
+        t.translation = Vector3Add(pivot, Vector3RotateByQuaternion(Vector3Subtract(t.translation, pivot), q));
+        t.rotation = QuaternionNormalize(QuaternionMultiply(q, t.rotation));
+    }
+}
+
+float TalkingCharacter::sampleEnv(float t) const {
+    if (env_.empty() || t < 0) return 0.f;
+    const float f = t * envRate_;
+    const int i = (int)f;
+    if (i + 1 >= (int)env_.size()) return 0.f;
+    return env_[i] + (env_[i + 1] - env_[i]) * (f - (float)i);
+}
+
+void TalkingCharacter::animateFace(float dt, float t) {
+    const bool live = !stopped_;
+    float tgt[kVisemes];
+    sampleWeights(live ? t + kLead : -1.f, tgt);
+    // Loudness: louder syllables open wider, silence closes. Without a baked envelope, assume a steady voice.
+    float e = env_.empty() ? (live && t >= 0 && t <= lineLen_ ? 0.6f : 0.f) : (live ? sampleEnv(t + 0.02f) : 0.f);
+    envFast_ = follow(envFast_, e, dt, 0.03f, 0.06f);
+    envSlow_ = follow(envSlow_, e, dt, 0.35f, 0.35f);
+    const float loud = 0.6f + 0.55f * envFast_;               // 0.6 .. 1.15
+    const float quiet = smooth01(0.03f, 0.14f, envFast_);    // 0 in silence
+    float g[kVisemes];
+    for (int v = 0; v < kVisemes; v++) g[v] = tgt[v] * kGain[v];
+    g[kAA] *= std::min(loud, 1.1f) * quiet; g[kO] *= loud * quiet; g[kU] *= loud * quiet;
+    g[kE] *= std::min(loud, 1.f) * quiet; g[kI] *= std::min(loud, 1.f) * quiet;   // teeth-baring: never overdriven
+    for (int v : {kTH, kDD, kKK, kCH, kSS, kNN, kRR}) g[v] *= 0.5f + 0.5f * quiet;
+    g[kU] += 0.4f * g[kO]; g[kO] += 0.1f * g[kU];          // lip rounding carries between O and U
+    const float shut = std::max(g[kPP], 0.75f * g[kFF]);     // lips meet / lower lip to teeth: hold the closure
+    for (int v : {kAA, kE, kI, kO, kU, kDD, kKK, kCH, kSS, kRR}) g[v] *= 1.f - shut;
+    for (int v = 0; v < kVisemes; v++) smooth_[v] = follow(smooth_[v], g[v], dt, kAttack, kRelease);
+    applyMorphs(smooth_);
+
+    // Head: a small nod on stressed syllables and a slight lean into loud passages.
+    const Quaternion headDelta0 = headB_.bone >= 0 ? QuaternionMultiply(pose_[headB_.bone].rotation, QuaternionInvert(model_.bindPose[headB_.bone].rotation)) : QuaternionIdentity();
+    const Vector3 side0 = Vector3RotateByQuaternion({1, 0, 0}, headDelta0);
+    const float stress = std::max(0.f, envFast_ - envSlow_ * 1.1f - 0.04f);
+    nod_ = follow(nod_, live ? std::min(1.f, stress * 2.2f + envSlow_ * 0.25f) : 0.f, dt, 0.12f, 0.3f);
+    rotateAbout(headB_, QuaternionFromAxisAngle(side0, nod_ * kNodMax));
+    const Quaternion headDelta = headB_.bone >= 0 ? QuaternionMultiply(pose_[headB_.bone].rotation, QuaternionInvert(model_.bindPose[headB_.bone].rotation)) : QuaternionIdentity();
+    const Vector3 side = Vector3RotateByQuaternion({1, 0, 0}, headDelta), up = Vector3RotateByQuaternion({0, 1, 0}, headDelta);
+
+    // Jaw: driven by how open the current shapes are, so vowels really open with relaxed lips.
+    // (from the shapes before their lip gains, so a low-teeth E still gets its jaw drop)
+    float open = 0;
+    for (int v = 0; v < kVisemes; v++) open += tgt[v] * kJawOpen[v];
+    open = std::min(open, 1.f) * (0.45f + 0.65f * envFast_) * quiet * (1.f - smooth_[kPP]) * (1.f - 0.6f * smooth_[kFF]);
+    jaw_ = follow(jaw_, open, dt, 0.05f, 0.08f);
+    rotateAbout(jawB_, QuaternionFromAxisAngle(side, jaw_ * kJawMax));
+    // Relaxed lips: as the jaw drops, the upper lip eases down and the lower lip up, so the teeth stay mostly covered.
+    const Vector3 down = Vector3Scale(up, -jaw_ * kLipCoverUp), lift = Vector3Scale(up, jaw_ * kLipCoverLow);
+    for (int i : lipUp_.moved) pose_[i].translation = Vector3Add(pose_[i].translation, down);
+    for (int i : lipLo_.moved) pose_[i].translation = Vector3Add(pose_[i].translation, lift);
+
+    // Blinks every 2.4-5.6 s (sometimes a double), quick close, slower open.
+    if (blinkT_ < 0) {
+        nextBlink_ -= dt;
+        if (nextBlink_ <= 0) {
+            blinkT_ = 0;
+            rng_ = rng_ * 1664525u + 1013904223u;
+            const float r = (float)(rng_ >> 8) / 16777216.f;
+            nextBlink_ = r < 0.15f ? 0.35f : 2.4f + 3.2f * r;
+        }
+    }
+    float c = 0;
+    if (blinkT_ >= 0) {
+        blinkT_ += dt;
+        c = blinkT_ < 0.07f ? blinkT_ / 0.07f : std::max(0.f, 1.f - (blinkT_ - 0.07f) / 0.11f);
+        if (blinkT_ > 0.18f) blinkT_ = -1;
+    }
+    for (const BoneRot& b : lidUp_) rotateAbout(b, QuaternionFromAxisAngle(side, c * kLidClose));
+    for (const BoneRot& b : lidLo_) rotateAbout(b, QuaternionFromAxisAngle(side, -c * kLidLowUp));
+
+    // Brows lift a touch on stressed syllables.
+    brow_ = follow(brow_, live ? std::min(1.f, stress * 3.f) : 0.f, dt, 0.08f, 0.35f);
+    for (const BoneRot& b : brows_)
+        if (b.bone >= 0) pose_[b.bone].translation = Vector3Add(pose_[b.bone].translation, Vector3Scale(up, brow_ * kBrowLift));
 }
 
 void TalkingCharacter::sampleWeights(float t, float* w) const {

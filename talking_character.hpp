@@ -31,13 +31,18 @@ public:
 
 private:
     struct Key { float t = 0; float w[kVisemes] = {}; };
+    struct BoneRot { int bone = -1; std::vector<int> moved; };   // a bone and every bone below it
     struct Target { int viseme = -1; std::vector<int> local; std::vector<Vector3> delta; };
     struct MorphMesh { int mesh = -1; std::vector<int> verts; std::vector<float> base; std::vector<Target> targets; };
-    enum Kind { Skin = 0, Eye = 1, Card = 2, Cloth = 3, Mouth = 4, Cornea = 5 };
+    enum Kind { Skin = 0, Eye = 1, Card = 2, Cloth = 3, Mouth = 4, Cornea = 5, Teeth = 6 };
 
     bool loadMorphs(const std::string& glb);
     bool loadTrack(const std::string& path);
     void sampleWeights(float t, float* w) const;
+    float sampleEnv(float t) const;
+    void animateFace(float dt, float t);   // mouth weights, jaw, blinks, brows, head nods for this frame
+    void rotateAbout(const BoneRot& b, const Quaternion& q);
+    BoneRot boneRot(const char* name, bool withChildren) const;
     void applyMorphs(const float* w);
     void poseIdle();
     void aimEyes();
@@ -56,6 +61,12 @@ private:
     std::vector<float> occl_;    // per mesh: mouth interior darkening
     std::vector<char> visible_;  // per mesh: skinned + drawn in the close-up
     float applied_[kVisemes] = {};
+    float smooth_[kVisemes] = {};     // attack / release filtered viseme weights
+    std::vector<float> env_;          // loudness envelope 0..1 (baked), envRate_ samples per second
+    float envRate_ = 100.f;
+    float jaw_ = 0, nod_ = 0, brow_ = 0, envFast_ = 0, envSlow_ = 0, blinkT_ = -1, nextBlink_ = 2.2f;
+    unsigned rng_ = 0x5EED1234u;
+    BoneRot jawB_, headB_, lipUp_, lipLo_, lidUp_[2], lidLo_[2], brows_[4];
     std::vector<Key> keys_;
     float blend_ = 0.06f, trackLen_ = 0;
     Shader shader_{};
