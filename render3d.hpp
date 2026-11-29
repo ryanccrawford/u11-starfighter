@@ -184,9 +184,13 @@ public:
     Vector2 groundGunMuzzle(const GroundGunDraw& g, float scroll, int barrel) const;
     const PlanetRenderer::Stats* planetStats() const { return planet_ ? &planet_->stats : nullptr; }
     // Ground shadows for the player and enemies (Options > Ground Shadows). quality 0/1/2.
-    void clearGroundShadowCasters() { craftShadows_.clear(); }
+    void clearGroundShadowCasters() { craftShadows_.clear(); silSrc_.clear(); }
     void setGroundShadowQuality(int quality) { groundShadowQuality_ = (quality < 0) ? 0 : (quality > 2 ? 2 : quality); }
     void addGroundShadowCaster(Vector2 local, float sizePx, float depth = 0.f);
+    // t423 (PC): a caster that also throws its own model's silhouette (same model / scale / attitude as drawShip).
+    void addGroundShadowCaster(Vector2 local, float sizePx, float depth, bool player, int model, float pitch, float roll);
+    // t423 (PC): render the casters' (and ground guns') silhouettes into the atlas. Before the frame's 2D / scissor pass.
+    void renderShadowAtlas();
     const Camera3D& renderCamera() const { return rcamOn_ ? rcam_ : cam_; }
     Vector3 worldOf(Vector2 local, float depth = 0.f) const { return toWorld(local, depth); }
     void setProfileRoll(float r) { profile_ = r; }  // extra hull roll about the nose (approach side phase)
@@ -242,6 +246,10 @@ private:
     float planetPropFar_ = 400.f;
     Vector3 sceneToSun_{-0.45f, 0.8f, 0.35f}; float sceneTerrainAmb_ = 0.30f;
     std::vector<PlanetRenderer::CraftCaster> craftShadows_;
+    struct SilSrc { Model* m[3]{}; Matrix M[3]{}; int n = 0; Vector3 cen{}; bool player = false; };   // t423 (PC)
+    std::vector<SilSrc> silSrc_;           // parallel to craftShadows_ (casters added with a model)
+    RenderTexture2D silRt_{}; Shader silSh_{}; Material silMat_{}; bool silTried_ = false;
+    int silLocTile_ = -1, silLocCen_ = -1, silLocSun_ = -1, silLocUpL_ = -1;
     int groundShadowQuality_ = 0;
     // ---- player glass / chrome (PC): environment-mapped metal + sorted transparent canopy ----
     struct EnvLook {

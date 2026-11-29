@@ -1568,7 +1568,7 @@ void Game::collide() {
             turretT = ProjectileTargeting::firstCapsuleContact(l.previousPos, l.pos, level3Turret.pos, muzzle, 21.f * s);
         }
         GroundGun* gun = nullptr;
-        const float gunT = groundGuns.empty() ? -1.f : groundGunContact(l, 21.f * s, &gun);
+        const float gunT = groundGuns.empty() ? -1.f : groundGunContact(l, 10.5f * s, &gun);
         const float doorT = bulkheadContact(l, 6.f * s);
         if (gun && gunT < first && (turretT < 0.f || gunT < turretT) && (doorT < 0.f || gunT < doorT)) {
             l.pos = Vector2Lerp(l.previousPos, l.pos, gunT);
@@ -1659,7 +1659,7 @@ void Game::collide() {
             const float doorT = bulkheadContact(ray, 13.f * s);
             if (doorT >= 0.f) { best = doorT * weapons.beamMax; doorHit = true; }
             GroundGun* rayGun = nullptr;
-            const float gunT = groundGunContact(ray, 13.f * s, &rayGun);
+            const float gunT = groundGunContact(ray, 6.5f * s, &rayGun);
             if (rayGun && gunT >= 0.f && gunT * weapons.beamMax < best) {
                 best = gunT * weapons.beamMax; tg = rayGun; doorHit = false;
             }
@@ -1733,7 +1733,7 @@ void Game::collide() {
                 const float doorT = bulkheadContact(ray, 6.f * s);
                 if (doorT >= 0.f) best = doorT * weapons.flameRange;
                 GroundGun* rayGun = nullptr;
-                const float gunT = groundGunContact(ray, 10.f * s, &rayGun);
+                const float gunT = groundGunContact(ray, 5.f * s, &rayGun);
                 if (rayGun && gunT >= 0.f && gunT * weapons.flameRange < best) {
                     best = gunT * weapons.flameRange; hitGunPtr = rayGun;
                 }
@@ -1819,7 +1819,7 @@ void Game::collide() {
             turretT = ProjectileTargeting::firstCapsuleContact(m.previousPos, m.pos, level3Turret.pos, muzzle, 23.f * s);
         }
         GroundGun* gun = nullptr;
-        const float gunT = groundGuns.empty() ? -1.f : groundGunContact(m, 23.f * s, &gun);
+        const float gunT = groundGuns.empty() ? -1.f : groundGunContact(m, 11.5f * s, &gun);
         const float doorT = bulkheadContact(m, 8.f * s);
         if (gun && gunT < first && (turretT < 0.f || gunT < turretT) && (doorT < 0.f || gunT < doorT)) {
             m.pos = Vector2Lerp(m.previousPos, m.pos, gunT); m.alive = false;
@@ -2344,6 +2344,26 @@ void Game::drawWorld() const {
     if (shake > 0) cam.offset = {frand(-1, 1) * shake * kShakePixels * s * k, frand(-1, 1) * shake * kShakePixels * s * k};
 
     if (appr.on && appr.liftoff && r3d.ok()) r3d.renderVolFog(approachScene(), appr.fog);   // own render targets: before the frame
+#if !defined(__aarch64__)
+    {   // t423 (PC): ground shadows are the crafts' own silhouettes. Casters (model + attitude, as drawn below) and the
+        // silhouette atlas (its own render target) are done here, before the frame's 2D / scissor pass.
+        r3d.setGroundShadowQuality(g_groundShadows);
+        r3d.clearGroundShadowCasters();
+        bool terrain = false;
+        for (const auto& b : L.layers) if (b.type == LayerType::Terrain3D) terrain = true;
+        if (r3d.ok() && !(dbg & 1) && g_groundShadows > 0 && terrain && !(appr.on && !appr.terrain)) {
+            if (player.def) r3d.addGroundShadowCaster(player.pos, player.def->size * s, player.hiddenAxis, true, 0, pPitch, pRoll);
+            enemies.list.each([&](const Enemy& e) {
+                if (!e.def) return;
+                float ep = 0, er = 0;
+                enemyAttitude(e, view.mode, s, ep, er);
+                const int mdl = e.def->presentation.model.empty() ? 0 : r3d.enemyModel(e.def->presentation.model);
+                r3d.addGroundShadowCaster(e.pos, kEnemySize * e.def->scale * s, e.hiddenAxis, false, mdl, ep, er);
+            });
+            r3d.renderShadowAtlas();
+        }
+    }
+#endif
     if (r3d.ok()) r3d.beginFrame(view, L.clear, cameraTurn);
     else ClearBackground(L.clear);  // clear is free on a tiler; a full-screen rect is not
     if (g_moonLevel && r3d.ok() && !(dbg & 1) && g_moonLevel->ownsFrame(levelTime)) {   // t252: the trench run draws the whole frame
@@ -2365,6 +2385,7 @@ void Game::drawWorld() const {
         static std::vector<Background::Bg3D> b3; bg.collect3d(b3);
         if (appr.on && !appr.terrain)  // level 6: the terrain is only there once we are through the clouds
             b3.erase(std::remove_if(b3.begin(), b3.end(), [](const Background::Bg3D& x) { return x.terrain; }), b3.end());
+#if defined(__aarch64__)   // tablet: ellipse shadows, unchanged (PC: casters + silhouettes before the frame, t423)
         r3d.setGroundShadowQuality(g_groundShadows);
         r3d.clearGroundShadowCasters();
         if (g_groundShadows > 0 && !b3.empty()) {
@@ -2374,6 +2395,7 @@ void Game::drawWorld() const {
                 r3d.addGroundShadowCaster(e.pos, kEnemySize * e.def->scale * s, e.hiddenAxis);
             });
         }
+#endif
         if (!b3.empty()) { EndMode2D(); r3d.drawBackground3D(b3); BeginMode2D(cam); }
         // Level 3 is the enemy-ship infiltration route.  The temporary review-only gate has
         // served its purpose; ship-interior rendering is now part of the shipped level.
@@ -2574,7 +2596,7 @@ void Game::drawEnemyHealthBars() const {
     for (const GroundGun& g : groundGuns) {   // Level 6 ground guns: same bar under the emplacement
         if (!g.t.alive || g.barAlpha <= 0.01f) continue;
         const Vector2 c = view.toScreen(g.t.pos);
-        const float w = 46.f * s, h = std::max(2.f, 3.f * s), y = c.y + 30.f * s, a = g.barAlpha;
+        const float w = 46.f * s, h = std::max(2.f, 3.f * s), y = c.y + 15.f * s, a = g.barAlpha;
         const float frac = std::clamp(g.t.hp / 24.f, 0.f, 1.f);
         const Color fill = frac > 0.6f ? Color{90, 230, 120, 255} : frac > 0.3f ? Color{240, 210, 70, 255} : Color{240, 80, 60, 255};
         DrawRectangleRec({c.x - w / 2 - 1, y - 1, w + 2, h + 2}, Fade(BLACK, 0.35f * a));

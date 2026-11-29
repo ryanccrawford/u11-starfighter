@@ -3889,6 +3889,33 @@ void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth) {
     craftShadows_.push_back(c);
 }
 
+void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth, bool player, int model, float pitch, float roll) {
+#if !defined(__aarch64__)
+    if (!ok_ || groundShadowQuality_ <= 0) return;
+    if (player && hidePlayer_) return;
+    PlanetRenderer::CraftCaster c;
+    c.world = toWorld(local, depth);
+    const float wpl = CameraSystem::worldPerLocal(view_);
+    c.radius = fmaxf(0.12f, 0.28f * sizePx * wpl);
+    c.sizeWorld = sizePx * wpl;
+    c.sil = true;
+    // same model, scale and attitude as drawShip()
+    const int mi = (!player && model > 0 && model < (int)em_.size()) ? model : 0;
+    float S = shipScale_;
+    if (player) S *= kPlayerModelScale * (view_.mode == Mode::TopDown ? kTopDownPlayerScaleMul : kSidePlayerScaleMul);
+    else S *= (view_.mode == Mode::SideScroll ? cfg::kSideEnemyScaleMul : cfg::kTopDownEnemyScaleMul) * em_[mi].scaleMul;
+    SilSrc s;
+    s.m[0] = player ? &player_ : &em_[mi].m;
+    s.M[0] = makeShipMatrix(c.world, !player, pitch, roll, S);
+    s.n = 1; s.cen = c.world; s.player = player;
+    craftShadows_.push_back(c);
+    silSrc_.push_back(s);
+#else
+    (void)player; (void)model; (void)pitch; (void)roll;
+    addGroundShadowCaster(local, sizePx, depth);
+#endif
+}
+
 void Render3D::drawPlanet(const Background::Bg3D& it, float halfH, float visHalfW, float pxPerUnit) {
     if (!planet_ || !planet_->ready()) return;
     const float S = it.offset / pxPerUnit, base = kGroundBase, C = planet_->params().chunkSize;
@@ -3923,7 +3950,7 @@ void Render3D::drawPlanet(const Background::Bg3D& it, float halfH, float visHalf
 }
 
 namespace {
-constexpr float kGroundGunScale = 1.0f;   // relative to the Level 3 turret's on-screen size
+constexpr float kGroundGunScale = 0.5f;   // relative to the Level 3 turret's on-screen size (t425: half size, Ryan)
 float groundGunWorldScale(const View& v) { return CameraSystem::worldPerLocal(v) * (kTurretBarrelPixels * v.s / 2.74f) * kGroundGunScale; }
 // Upright version of turretPose on the ground (pre-layer ground space, then `layer`): base and head
 // turn with the yaw, the barrel cluster elevates toward the ship and spins about its own axis.
@@ -3949,6 +3976,101 @@ Vector2 Render3D::groundLocal(float gx, float gy, float groundZ) const {
     if (!ok_) return {};
     const Vector3 r = Vector3Transform({gx, kGroundBase + gy, groundZ}, CameraSystem::backdropLayer(cam_, -kGroundBase));
     return view_.toLocal(GetWorldToScreen(r, renderCamera()));
+}
+
+void Render3D::renderShadowAtlas() {
+#if !defined(__aarch64__)
+    if (planet_) planet_->setSilhouetteAtlas({});
+    if (!ok_ || groundShadowQuality_ <= 0 || !planet_) return;
+    if (!silTried_) {
+        silTried_ = true;
+        // each vertex lands where its shadow falls on the plane through the caster's centre, in the caster's tile
+        static const char* kSilVS = R"(#version 330
+in vec3 vertexPosition; uniform mat4 matModel; uniform vec3 sunL, cen; uniform vec4 tile; uniform float upLMin;
+void main(){ vec3 v = (matModel * vec4(vertexPosition, 1.0)).xyz - cen; vec3 L = normalize(sunL);
+  vec2 p = v.xz - L.xz * v.y / max(L.y, upLMin);
+  gl_Position = vec4(tile.xy + p / tile.w * tile.z, 0.0, 1.0); })";
+        static const char* kSilFS = R"(#version 330
+out vec4 o; void main(){ o = vec4(1.0); })";
+        silSh_ = LoadShaderFromMemory(kSilVS, kSilFS);
+        if (silSh_.id > 0 && silSh_.id != rlGetShaderIdDefault()) {
+            silLocTile_ = GetShaderLocation(silSh_, "tile"); silLocCen_ = GetShaderLocation(silSh_, "cen");
+            silLocSun_ = GetShaderLocation(silSh_, "sunL"); silLocUpL_ = GetShaderLocation(silSh_, "upLMin");
+            silMat_ = LoadMaterialDefault(); silMat_.shader = silSh_;
+            silRt_ = LoadRenderTexture(2048, 2048);
+            SetTextureFilter(silRt_.texture, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(silRt_.texture, TEXTURE_WRAP_CLAMP);
+        } else silSh_ = {};
+        fprintf(stderr, "SHADOW silhouette atlas %s\n", silRt_.id > 0 ? "ready (2048, player 1024, others 128)" : "unavailable (ellipse shadows)");
+    }
+    if (silRt_.id == 0) return;
+    // ground guns: their own geometry (half-size since t425), projected onto the ground at the base
+    if (groundDrop_ <= 0.f && !groundGuns_.empty()) {
+        const float scale = groundGunWorldScale(view_);
+        for (const GroundGunDraw& g : groundGuns_) {
+            const TurretPose pose = groundTurretPose(MatrixIdentity(), {0.f, 0.f, 0.f}, scale, g.yaw, g.pitch, g.barrelAngle, g.recoil);
+            SilSrc s;
+            auto add = [&](const char* path, Matrix M) { BgModel& b = bgModel(path); if (b.ok && s.n < 3) { s.m[s.n] = &b.m; s.M[s.n] = M; s.n++; } };
+            if (g.destroyed) add("ship_interior/hazards/turret_wreck_runtime_v2.glb", pose.base);
+            else {
+                add("ship_interior/hazards/turret_runtime_v2/base.glb", pose.base);
+                add("ship_interior/hazards/turret_runtime_v2/head.glb", pose.head);
+                add("ship_interior/hazards/turret_runtime_v2/barrels.glb", pose.barrels);
+            }
+            if (s.n == 0) continue;
+            PlanetRenderer::CraftCaster c;
+            c.world = {}; c.radius = 0.f; c.sil = true; c.grounded = true;
+            c.gx = g.gx; c.gz = g.gz;
+            c.sizeWorld = 2.74f * scale;      // barrel length (ground units)
+            c.E = 8.f * scale;                // base, head and the barrels' long low-sun shadow
+            craftShadows_.push_back(c);
+            silSrc_.push_back(s);
+        }
+    }
+    if (silSrc_.empty() || silSrc_.size() != craftShadows_.size()) return;
+    constexpr int kAtlas = 2048, kBig = 1024, kSmall = 128;
+    rlDrawRenderBatchActive();
+    BeginTextureMode(silRt_);
+    ClearBackground(BLANK);
+    rlDisableDepthTest(); rlDisableBackfaceCulling();
+    rlEnableScissorTest();
+    const Vector3 sun = sceneToSun_;
+    const float upL = silk::upLMin;
+    SetShaderValue(silSh_, silLocSun_, &sun, SHADER_UNIFORM_VEC3);
+    SetShaderValue(silSh_, silLocUpL_, &upL, SHADER_UNIFORM_FLOAT);
+    int small = 0; bool bigUsed = false; static bool warned = false;
+    for (size_t i = 0; i < silSrc_.size(); i++) {
+        PlanetRenderer::CraftCaster& c = craftShadows_[i];
+        const SilSrc& s = silSrc_[i];
+        int x, y, size;
+        if (s.player && !bigUsed) { bigUsed = true; x = 0; y = 0; size = kBig; }
+        else {   // 128 px tiles: right half of the top row (8 x 8), then the bottom half (16 x 8)
+            if (small >= 64 + 128) { c.sil = false; if (!warned) { warned = true; fprintf(stderr, "SHADOW atlas full: %d+ casters\n", small); } continue; }
+            if (small < 64) { x = kBig + (small % 8) * kSmall; y = (small / 8) * kSmall; }
+            else { const int t = small - 64; x = (t % 16) * kSmall; y = kBig + (t / 16) * kSmall; }
+            small++; size = kSmall;
+        }
+        if (!c.grounded) c.E = silk::tileExtent * c.sizeWorld * 0.5f;
+        const float tile[4] = {((float)x + size * 0.5f) / kAtlas * 2.f - 1.f, ((float)y + size * 0.5f) / kAtlas * 2.f - 1.f,
+                               (float)size / kAtlas, c.E};
+        SetShaderValue(silSh_, silLocTile_, tile, SHADER_UNIFORM_VEC4);
+        SetShaderValue(silSh_, silLocCen_, &s.cen, SHADER_UNIFORM_VEC3);
+        rlScissor(x, y, size, size);
+        for (int p = 0; p < s.n; p++)
+            for (int k = 0; k < s.m[p]->meshCount; k++)
+                if (s.m[p]->meshes[k].vertexCount > 0) DrawMesh(s.m[p]->meshes[k], silMat_, s.M[p]);
+        rlDrawRenderBatchActive();
+        c.tu = (float)x / kAtlas; c.tv = (float)y / kAtlas; c.ts = (float)size / kAtlas;
+    }
+    rlDisableScissorTest();
+    EndTextureMode();
+#if defined(_WIN32)
+    pcDisplayRebind();
+#endif
+    if (inSceneRt_) { rlEnableFramebuffer(scene_.id); rlViewport(0, 0, scene_.texture.width, scene_.texture.height); }
+    rlEnableDepthTest(); rlEnableBackfaceCulling();
+    planet_->setSilhouetteAtlas(silRt_.texture);
+#endif
 }
 
 Vector2 Render3D::groundGunMuzzle(const GroundGunDraw& g, float scroll, int barrel) const {

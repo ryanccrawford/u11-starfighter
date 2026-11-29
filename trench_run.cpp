@@ -8,6 +8,9 @@
 #include "config.hpp"
 #include "ui_theme.hpp"
 #include "rlgl.h"
+#if defined(_WIN32)
+#include "pc_display.hpp"
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -131,7 +134,8 @@ uniform vec3 sunDir, camPos, fogCol, tintK; uniform float time, fogK, ambK, spec
 uniform vec3 flashPos;
 uniform vec4 dmgSpot[8]; uniform float dmgHeat[8]; uniform int dmgN; uniform vec4 dmgHole[2]; uniform int holeN;   // t267 hull damage
 uniform vec4 clipA; uniform vec2 clipW;   // t275 surface tiles beside the trench: path point (x, z), heading, curvature; cut / strip half-widths
-uniform mat4 shipInv; uniform float shipShK;   // t407: world -> the player ship's unit shadow ellipsoid; shadow strength (0 = off)
+uniform float shipShK;   // t407: the player ship's sun shadow strength (0 = off)
+uniform sampler2D shipSil; uniform vec3 silCen, silX, silY; uniform float silE, silR;   // t423: its silhouette seen from the sun
 float hh3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 vec3 perturb(vec3 N, vec3 p, vec2 t, vec3 m) {
     vec3 dp1 = dFdx(p), dp2 = dFdy(p); vec2 du1 = dFdx(t), du2 = dFdy(t);
@@ -200,13 +204,16 @@ void main() {
         }
     }
     if (shipShK > 0.0 && useAtlas == 1) {   // t407: the player ship's soft sun shadow (trench floor / walls / surface / turrets)
-        vec3 sp = (shipInv * vec4(wPos, 1.0)).xyz, sd = mat3(shipInv) * L;
-        float b = dot(sp, sd), dd = dot(sd, sd);
-        if (b < 0.0) {   // the ship is between this point and the sun
-            float along = -b / dd;                                  // world units to the ship along the sun ray
-            float miss = sqrt(max(dot(sp, sp) - b * b / dd, 0.0));  // closest approach in ellipsoid radii
-            float pen = 0.10 + 0.012 * along;                       // penumbra widens with distance
-            sh *= 1.0 - shipShK * (1.0 - smoothstep(1.0 - pen, 1.0 + pen, miss)) * clamp(1.0 - along / 160.0, 0.0, 1.0);
+        vec3 d = wPos - silCen;
+        float along = -dot(d, L);                                   // world units past the ship along the sun ray
+        if (along > 0.0) {   // the ship is between this point and the sun: its silhouette (t423), softer further away
+            vec2 su = 0.5 + 0.5 * vec2(dot(d, silX), dot(d, silY)) / silE;
+            if (su.x > 0.0 && su.y > 0.0 && su.x < 1.0 && su.y < 1.0) {
+                float rr = silR * (0.10 + 0.012 * along) / (2.0 * silE);
+                float s = texture(shipSil, su).r;
+                for (int i = 0; i < 8; i++) { float a = (float(i) + 0.5) * 0.785398; s += texture(shipSil, su + rr * vec2(cos(a), sin(a))).r; }
+                sh *= 1.0 - shipShK * (s / 9.0) * clamp(1.0 - along / 160.0, 0.0, 1.0);
+            }
         }
     }
     float ndl = max(dot(N, L), 0.0);
@@ -703,7 +710,11 @@ bool TrenchRun::init() {
     locHole_ = GetShaderLocation(sh_, "dmgHole"); locHoleN_ = GetShaderLocation(sh_, "holeN");
     { const int z0 = 0; SetShaderValue(sh_, locDmgN_, &z0, SHADER_UNIFORM_INT); SetShaderValue(sh_, locHoleN_, &z0, SHADER_UNIFORM_INT); }
 #if !defined(__aarch64__)
-    locShipInv_ = GetShaderLocation(sh_, "shipInv"); locShipShK_ = GetShaderLocation(sh_, "shipShK");
+    locShipShK_ = GetShaderLocation(sh_, "shipShK");
+#if !defined(__aarch64__)
+    locSil_ = GetShaderLocation(sh_, "shipSil"); locSilCen_ = GetShaderLocation(sh_, "silCen"); locSilX_ = GetShaderLocation(sh_, "silX");
+    locSilY_ = GetShaderLocation(sh_, "silY"); locSilE_ = GetShaderLocation(sh_, "silE"); locSilR_ = GetShaderLocation(sh_, "silR");
+#endif
     { const float z0 = 0.f; SetShaderValue(sh_, locShipShK_, &z0, SHADER_UNIFORM_FLOAT); }
 #endif
     fprintf(stderr, "TRENCH damage uniforms spot %d heat %d n %d hole %d holeN %d\n", locDmgSpot_, locDmgHeat_, locDmgN_, locHole_, locHoleN_);
@@ -1758,12 +1769,17 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
     const bool shipDrawn = playerOk_ && deadT_ < 0.f && !(camMode_ > 0.5f && camMode_ < 1.5f);
     {   // t407 (PC, Options > Shadows): the ship's soft sun shadow, an ellipsoid fitted to the hull + wings (model space)
         const int q = r3d_ ? r3d_->groundShadowQuality() : 0;
-        const float k = (q > 0 && shipDrawn) ? (q >= 2 ? 0.78f : 0.6f) : 0.f;
+        // t423: Ryan's tuned darkness (maxAlpha HIGH 1 / LOW 0.54, x darkMax 0.4) and the ship's real silhouette
+        const float k = (q > 0 && shipDrawn && silOk_) ? (q >= 2 ? 1.0f : 0.54f) * 0.4f : 0.f;
         SetShaderValue(sh_, locShipShK_, &k, SHADER_UNIFORM_FLOAT);
         if (k > 0.f) {
-            const Matrix E = MatrixMultiply(MatrixMultiply(MatrixScale(5.0f, 0.9f, 3.6f), MatrixTranslate(playerC_.x, playerC_.y, playerC_.z)),
-                                            MatrixMultiply(player_.transform, plM_));
-            SetShaderValueMatrix(sh_, locShipInv_, MatrixInvert(E));
+            const int unit = kSilUnit;
+            rlActiveTextureSlot(kSilUnit); rlEnableTexture(silRt_.texture.id); rlActiveTextureSlot(0);
+            SetShaderValue(sh_, locSil_, &unit, SHADER_UNIFORM_INT);
+            SetShaderValue(sh_, locSilCen_, &silCen_, SHADER_UNIFORM_VEC3);
+            SetShaderValue(sh_, locSilX_, &silX_, SHADER_UNIFORM_VEC3); SetShaderValue(sh_, locSilY_, &silY_, SHADER_UNIFORM_VEC3);
+            SetShaderValue(sh_, locSilE_, &silE_, SHADER_UNIFORM_FLOAT); SetShaderValue(sh_, locSilR_, &silHalf_, SHADER_UNIFORM_FLOAT);
+            silBound_ = true;
         }
     }
     bool shipGlass = false;   // t407: the player's canopy glass goes last, after every opaque mesh
@@ -1943,8 +1959,75 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
 #if !defined(__aarch64__)
     if (shipGlass && r3d_) r3d_->drawPlayerEnvParts(player_, plM_, 1, c.position, Vector3Negate(sun_), Vector3Normalize({-0.42f, 0.16f, -0.89f}), 0.2f, WHITE);
     { const float z0 = 0.f; SetShaderValue(sh_, locShipShK_, &z0, SHADER_UNIFORM_FLOAT); }
+    if (silBound_) { silBound_ = false; rlActiveTextureSlot(kSilUnit); rlDisableTexture(); rlActiveTextureSlot(0); }
 #endif
 }
+
+#if !defined(__aarch64__)
+// t423 (PC): the player ship's silhouette seen from the sun (orthographic, centred on the ship) for its trench shadow.
+void TrenchRun::renderShipSilhouette() {
+    silOk_ = false;
+    const int q = r3d_ ? r3d_->groundShadowQuality() : 0;
+    if (q <= 0 || !playerOk_ || deadT_ >= 0.f) return;
+    if (!silTried_) {
+        silTried_ = true;
+        static const char* kVS = R"(#version 330
+in vec3 vertexPosition; uniform mat4 matModel; uniform vec3 cen, ax, ay; uniform float E;
+void main(){ vec3 v = (matModel * vec4(vertexPosition, 1.0)).xyz - cen; gl_Position = vec4(dot(v, ax) / E, dot(v, ay) / E, 0.0, 1.0); })";
+        static const char* kFS2 = R"(#version 330
+out vec4 o; void main(){ o = vec4(1.0); })";
+        silSh_ = LoadShaderFromMemory(kVS, kFS2);
+        if (silSh_.id > 0 && silSh_.id != rlGetShaderIdDefault()) {
+            silMat_ = LoadMaterialDefault(); silMat_.shader = silSh_;
+            silRt_ = LoadRenderTexture(1024, 1024);   // tuner silRes 1024
+            SetTextureFilter(silRt_.texture, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(silRt_.texture, TEXTURE_WRAP_CLAMP);
+        } else silSh_ = {};
+    }
+    if (silRt_.id == 0) return;
+    const Matrix W = MatrixMultiply(player_.transform, plM_);
+    if (silModelHalf_ <= 0.f) {   // once: the model's bounding box (model units)
+        silMn_ = {1e9f, 1e9f, 1e9f}; silMx_ = {-1e9f, -1e9f, -1e9f};
+        for (int i = 0; i < player_.meshCount; i++) {
+            if (player_.meshes[i].vertexCount <= 0 || !player_.meshes[i].vertices) continue;
+            const BoundingBox b = GetMeshBoundingBox(player_.meshes[i]);
+            silMn_ = Vector3Min(silMn_, b.min); silMx_ = Vector3Max(silMx_, b.max);
+        }
+        silModelHalf_ = 1.f;
+        if (silMx_.x <= silMn_.x) { silMn_ = {-1.f, -1.f, -1.f}; silMx_ = {1.f, 1.f, 1.f}; }
+    }
+    // the ship's centre and radius in the world (the old ellipsoid's centre: playerC_ through the ship's transform)
+    const Vector3 cen = Vector3Transform(playerC_, W);
+    float half = 0.f;
+    for (int i = 0; i < 8; i++) {
+        const Vector3 p{(i & 1) ? silMx_.x : silMn_.x, (i & 2) ? silMx_.y : silMn_.y, (i & 4) ? silMx_.z : silMn_.z};
+        half = fmaxf(half, Vector3Distance(Vector3Transform(p, W), cen));
+    }
+    const Vector3 L = Vector3Normalize(sun_);
+    Vector3 ax = Vector3CrossProduct(L, Vector3{0.f, 0.f, 1.f});
+    if (Vector3Length(ax) < 1e-3f) ax = Vector3CrossProduct(L, Vector3{1.f, 0.f, 0.f});
+    ax = Vector3Normalize(ax);
+    const Vector3 ay = Vector3Normalize(Vector3CrossProduct(ax, L));
+    silCen_ = cen; silX_ = ax; silY_ = ay; silE_ = half * 1.05f; silHalf_ = half * 0.5f;
+    rlDrawRenderBatchActive();
+    BeginTextureMode(silRt_);
+    ClearBackground(BLANK);
+    rlDisableDepthTest(); rlDisableBackfaceCulling();
+    SetShaderValue(silSh_, GetShaderLocation(silSh_, "cen"), &silCen_, SHADER_UNIFORM_VEC3);
+    SetShaderValue(silSh_, GetShaderLocation(silSh_, "ax"), &silX_, SHADER_UNIFORM_VEC3);
+    SetShaderValue(silSh_, GetShaderLocation(silSh_, "ay"), &silY_, SHADER_UNIFORM_VEC3);
+    SetShaderValue(silSh_, GetShaderLocation(silSh_, "E"), &silE_, SHADER_UNIFORM_FLOAT);
+    for (int i = 0; i < player_.meshCount; i++)
+        if (player_.meshes[i].vertexCount > 0) DrawMesh(player_.meshes[i], silMat_, W);
+    rlDrawRenderBatchActive();
+    EndTextureMode();
+#if defined(_WIN32)
+    pcDisplayRebind();
+#endif
+    rlEnableDepthTest(); rlEnableBackfaceCulling();
+    silOk_ = true;
+}
+#endif
 
 void TrenchRun::drawGlows(const Camera3D& c, float t) {
     const float tm = (float)GetTime();
@@ -2171,6 +2254,9 @@ void TrenchRun::hud(const View& view, float t, float W, float H) {
 void TrenchRun::draw(Render3D& r3d, const View& view, float t, float renderScale) {
     r3d_ = &r3d;   // t407
     const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+#if !defined(__aarch64__)
+    renderShipSilhouette();   // t423: own render target, before this frame's clear
+#endif
     ClearBackground(Color{3, 3, 7, 255});
     Camera3D c = makeCamera(t);
     {   // sky: stars, nebula, the purple planet, the sun (the single light)
