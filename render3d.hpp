@@ -155,6 +155,15 @@ public:
     // 2 = high (adds the generated starfield environment map with roughness-blurred reflections). PC only.
     void setReflectionQuality(int q) { reflQuality_ = q; }
     void setChromePolish(float p) { chromePolish_ = p; }   // 0 = satin .. 1 = mirror
+    // t407: the Moon Trench draws its own copy of player_starfighter.glb with its trench shader (hull damage,
+    // trench light). On PC it borrows this glass + chrome look for the same GLB materials: the caller skips
+    // the meshes playerEnvMaterial() claims and calls drawPlayerEnvParts with pass 0 (metals / lens, opaque)
+    // after its hull and pass 1 (canopy + HUD glass: far to near, premultiplied, no depth writes) after all
+    // its opaque geometry. Both follow the Reflections option; OFF (or the tablet) claims nothing.
+    bool playerEnvMaterial(int mat) const;
+    void drawPlayerEnvParts(Model& m, const Matrix& world, int pass, const Vector3& eye, const Vector3& lightDir,
+                            const Vector3& planetDir, float metalAmb, Color tint);
+    int groundShadowQuality() const { return groundShadowQuality_; }   // t407: Options > Shadows (0 off, 1 low, 2 high)
     // Level 6 chase / orbit camera: DRAWS ships, flames, shields and terrain from this camera while
     // every world position (toWorld, muzzles, hull contacts) still comes from the gameplay camera.
     void setRenderCamera(bool on, const Camera3D& c = Camera3D{}) { rcamOn_ = on; if (on) rcam_ = c; }
@@ -246,6 +255,7 @@ private:
     float chromePolish_ = 0.7f;
     Vector3 sceneL_{-0.4f, -0.8f, -0.45f}; float sceneMetalAmb_ = 0.28f;
     std::vector<char> playerGlassMat_;               // per material: drawn in the transparent pass
+    std::vector<Vector3> extGlassCenter_; const Mesh* extGlassKey_ = nullptr;   // t407: glass centres of the trench's player copy
     std::vector<int> playerGlassMesh_;               // transparent meshes
     std::vector<Vector3> playerGlassCenter_;         // their model-space centres (back-to-front sort)
     void initPlayerEnvLook(const Vector3& L);

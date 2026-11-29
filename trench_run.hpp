@@ -72,6 +72,9 @@ private:
     Mesh turretBase_{}, turretHead_{}, turretGun_{}, cube_{}, bombMesh_{};
     Shader sh_{}; bool shOk_ = false;
     int locDmgSpot_ = -1, locDmgHeat_ = -1, locDmgN_ = -1, locHole_ = -1, locHoleN_ = -1;   // t267 visible hull damage
+    int locShipInv_ = -1, locShipShK_ = -1;   // t407 (PC): the player ship's soft sun shadow on the trench
+    Render3D* r3d_ = nullptr;                 // t407 (PC): set by draw(); lends the player glass + chrome look
+    bool skipEnvMats_ = false;                // t407 (PC): drawShipModel leaves the glass / chrome meshes to Render3D
     int locTrenchInv_ = -1, locSun_ = -1, locCam_ = -1, locTime_ = -1, locUseAtlas_ = -1, locFog_ = -1, locFogK_ = -1,
         locAmb_ = -1, locSpec_ = -1, locHalfW_ = -1, locDepth_ = -1, locTint_ = -1, locGlow_ = -1, locFlash_ = -1, locFlashPos_ = -1;
     Material matAtlas_{}, matPlain_{};

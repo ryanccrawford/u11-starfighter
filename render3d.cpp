@@ -2277,6 +2277,91 @@ void Render3D::drawPlayerModel(Color tint, const Vector3& eye) {
     EndBlendMode();
 }
 
+bool Render3D::playerEnvMaterial(int mat) const {
+#if defined(__aarch64__)
+    (void)mat;
+    return false;   // the tablet keeps the original look untouched
+#else
+    if (!envReady_ || reflQuality_ <= 0) return false;
+    for (int i : kPlayerEnvMats) if (i == mat) return true;
+    return false;
+#endif
+}
+
+void Render3D::drawPlayerEnvParts(Model& m, const Matrix& world, int pass, const Vector3& eye, const Vector3& lightDir,
+                                  const Vector3& planetDir, float metalAmb, Color tint) {
+    if (!playerEnvMaterial(3) || m.materialCount < 33 || !m.meshMaterial) return;
+    const int q = std::clamp(reflQuality_, 0, 2);
+    if (q >= 2 && envTex_.id == 0) envTex_ = genStarEnvTexture(1024, 512);
+    const float useEnv = q >= 2 ? 1.f : 0.f, glassAmb = 0.03f;
+    for (EnvLook* e : {&envChrome_, &envAlloy_, &envLens_, &envCanopy_}) {
+        SetShaderValue(e->sh, e->eye, &eye, SHADER_UNIFORM_VEC3);
+        SetShaderValue(e->sh, e->lightDir, &lightDir, SHADER_UNIFORM_VEC3);
+        SetShaderValue(e->sh, e->useEnv, &useEnv, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(e->sh, e->amb, e == &envCanopy_ ? &glassAmb : &metalAmb, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(e->sh, GetShaderLocation(e->sh, "planetDir"), &planetDir, SHADER_UNIFORM_VEC3);
+    }
+    SetShaderValue(envChrome_.sh, envChrome_.polish, &chromePolish_, SHADER_UNIFORM_FLOAT);
+    auto shaderFor = [&](int mat) -> const Shader* {
+        if (mat == 3) return &envChrome_.sh;
+        if (mat == 9) return &envLens_.sh;
+        if (mat == 12 || mat == 13) return &envCanopy_.sh;
+        for (int i : kPlayerAlloyMats) if (i == mat) return &envAlloy_.sh;
+        return nullptr;
+    };
+    const Matrix W = MatrixMultiply(m.transform, world);
+    auto drawOne = [&](int i) {
+        Material& mat = m.materials[m.meshMaterial[i]];
+        const Shader* sh = shaderFor(m.meshMaterial[i]);
+        if (!sh) return;
+        const Shader keepSh = mat.shader;
+        const Texture2D keepEnv = mat.maps[MATERIAL_MAP_HEIGHT].texture;
+        const Color orig = mat.maps[MATERIAL_MAP_DIFFUSE].color;
+        mat.shader = *sh;
+        mat.maps[MATERIAL_MAP_HEIGHT].texture = q >= 2 ? envTex_ : Texture2D{};
+        mat.maps[MATERIAL_MAP_DIFFUSE].color = {(unsigned char)(orig.r * tint.r / 255), (unsigned char)(orig.g * tint.g / 255),
+                                                (unsigned char)(orig.b * tint.b / 255), (unsigned char)(orig.a * tint.a / 255)};
+        DrawMesh(m.meshes[i], mat, W);
+        mat.maps[MATERIAL_MAP_DIFFUSE].color = orig;
+        mat.maps[MATERIAL_MAP_HEIGHT].texture = keepEnv;
+        mat.shader = keepSh;
+    };
+    auto isGlass = [&](int i) { const int mi = m.meshMaterial[i]; return mi == 12 || mi == 13; };
+    if (pass == 0) {
+        for (int i = 0; i < m.meshCount; i++) if (!isGlass(i)) drawOne(i);
+    } else {
+        if (extGlassKey_ != m.meshes) {   // glass mesh centres (model space), once per model
+            extGlassKey_ = m.meshes;
+            extGlassCenter_.assign(m.meshCount, Vector3{});
+            for (int i = 0; i < m.meshCount; i++) {
+                if (!isGlass(i)) continue;
+                const Mesh& me = m.meshes[i];
+                Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                for (int v = 0; me.vertices && v < me.vertexCount; v++) {
+                    const Vector3 p{me.vertices[v * 3], me.vertices[v * 3 + 1], me.vertices[v * 3 + 2]};
+                    lo = Vector3Min(lo, p); hi = Vector3Max(hi, p);
+                }
+                extGlassCenter_[i] = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+            }
+        }
+        std::vector<std::pair<float, int>> order;
+        for (int i = 0; i < m.meshCount; i++) if (isGlass(i)) order.push_back({Vector3DistanceSqr(Vector3Transform(extGlassCenter_[i], W), eye), i});
+        if (order.empty()) return;
+        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        rlDrawRenderBatchActive();
+        BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
+        rlDisableDepthMask();
+        for (const auto& o : order) drawOne(o.second);
+        rlDrawRenderBatchActive();
+        rlEnableDepthMask();
+        EndBlendMode();
+    }
+    // back to this renderer's own planet direction (initPlayerEnvLook)
+    const Vector3 ownPlanet = Vector3Normalize(Vector3{-0.62f, 0.55f, 0.35f});
+    for (EnvLook* e : {&envChrome_, &envAlloy_, &envLens_, &envCanopy_})
+        SetShaderValue(e->sh, GetShaderLocation(e->sh, "planetDir"), &ownPlanet, SHADER_UNIFORM_VEC3);
+}
+
 void Render3D::drawShip(Vector2 local, float sizePx, bool facingBack, float pitch, float roll,
                         Color tint, bool player, float flamePower, const float (*dent)[4], int nDent,
                         const EnemyAnim* anim, Color flameTint, float depth, float weaponHeat,

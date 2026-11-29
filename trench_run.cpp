@@ -131,6 +131,7 @@ uniform vec3 sunDir, camPos, fogCol, tintK; uniform float time, fogK, ambK, spec
 uniform vec3 flashPos;
 uniform vec4 dmgSpot[8]; uniform float dmgHeat[8]; uniform int dmgN; uniform vec4 dmgHole[2]; uniform int holeN;   // t267 hull damage
 uniform vec4 clipA; uniform vec2 clipW;   // t275 surface tiles beside the trench: path point (x, z), heading, curvature; cut / strip half-widths
+uniform mat4 shipInv; uniform float shipShK;   // t407: world -> the player ship's unit shadow ellipsoid; shadow strength (0 = off)
 float hh3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 vec3 perturb(vec3 N, vec3 p, vec2 t, vec3 m) {
     vec3 dp1 = dFdx(p), dp2 = dFdy(p); vec2 du1 = dFdx(t), du2 = dFdy(t);
@@ -196,6 +197,16 @@ void main() {
         else {
             float ur = lPos.x + Ll.x * (-lPos.y) / Ll.y;
             sh = 1.0 - smoothstep(halfW - 0.25, halfW + 0.25, abs(ur));
+        }
+    }
+    if (shipShK > 0.0 && useAtlas == 1) {   // t407: the player ship's soft sun shadow (trench floor / walls / surface / turrets)
+        vec3 sp = (shipInv * vec4(wPos, 1.0)).xyz, sd = mat3(shipInv) * L;
+        float b = dot(sp, sd), dd = dot(sd, sd);
+        if (b < 0.0) {   // the ship is between this point and the sun
+            float along = -b / dd;                                  // world units to the ship along the sun ray
+            float miss = sqrt(max(dot(sp, sp) - b * b / dd, 0.0));  // closest approach in ellipsoid radii
+            float pen = 0.10 + 0.012 * along;                       // penumbra widens with distance
+            sh *= 1.0 - shipShK * (1.0 - smoothstep(1.0 - pen, 1.0 + pen, miss)) * clamp(1.0 - along / 160.0, 0.0, 1.0);
         }
     }
     float ndl = max(dot(N, L), 0.0);
@@ -691,10 +702,20 @@ bool TrenchRun::init() {
     locDmgSpot_ = GetShaderLocation(sh_, "dmgSpot"); locDmgHeat_ = GetShaderLocation(sh_, "dmgHeat"); locDmgN_ = GetShaderLocation(sh_, "dmgN");
     locHole_ = GetShaderLocation(sh_, "dmgHole"); locHoleN_ = GetShaderLocation(sh_, "holeN");
     { const int z0 = 0; SetShaderValue(sh_, locDmgN_, &z0, SHADER_UNIFORM_INT); SetShaderValue(sh_, locHoleN_, &z0, SHADER_UNIFORM_INT); }
+#if !defined(__aarch64__)
+    locShipInv_ = GetShaderLocation(sh_, "shipInv"); locShipShK_ = GetShaderLocation(sh_, "shipShK");
+    { const float z0 = 0.f; SetShaderValue(sh_, locShipShK_, &z0, SHADER_UNIFORM_FLOAT); }
+#endif
     fprintf(stderr, "TRENCH damage uniforms spot %d heat %d n %d hole %d holeN %d\n", locDmgSpot_, locDmgHeat_, locDmgN_, locHole_, locHoleN_);
     albedo_ = LoadTexture("assets/trench/trench_albedo.png"); normal_ = LoadTexture("assets/trench/trench_normal.png");
     if (albedo_.id) { GenTextureMipmaps(&albedo_); SetTextureFilter(albedo_, TEXTURE_FILTER_TRILINEAR); }
     if (normal_.id) { GenTextureMipmaps(&normal_); SetTextureFilter(normal_, TEXTURE_FILTER_TRILINEAR); }
+#if !defined(__aarch64__)
+    // t407 (PC): 16x anisotropic filtering keeps the plating sharp where the trench floor / walls run away
+    // from the camera at grazing angles (trilinear alone blurs them into a smear); the mipmaps stay.
+    if (albedo_.id) SetTextureFilter(albedo_, TEXTURE_FILTER_ANISOTROPIC_16X);
+    if (normal_.id) SetTextureFilter(normal_, TEXTURE_FILTER_ANISOTROPIC_16X);
+#endif
     {   // soft round dot + a noisy fire puff
         Image a = GenImageGradientRadial(64, 64, 0.f, WHITE, BLANK); soft_ = LoadTextureFromImage(a); UnloadImage(a);
         Image f = GenImageColor(128, 128, BLANK);
@@ -1691,6 +1712,7 @@ void TrenchRun::drawShipModel(Model& m, Matrix M, float sAt, Color tint, float g
     SetShaderValue(sh_, locTint_, &tk, SHADER_UNIFORM_VEC3); SetShaderValue(sh_, locGlow_, &glow, SHADER_UNIFORM_FLOAT);
     for (int i = 0; i < m.meshCount; i++) {
         if (m.meshes[i].triangleCount <= 0 || m.meshes[i].vertexCount <= 0) continue;
+        if (skipEnvMats_ && r3d_ && r3d_->playerEnvMaterial(m.meshMaterial[i])) continue;   // t407: Render3D's glass / chrome
         DrawMesh(m.meshes[i], m.materials[m.meshMaterial[i]], MatrixMultiply(m.transform, M));
     }
     const float g0 = 0.f; SetShaderValue(sh_, locGlow_, &g0, SHADER_UNIFORM_FLOAT);
@@ -1732,6 +1754,20 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
     else if (scrapeT_ > 0) { fk = 0.25f; fp = plPos_; }
     SetShaderValue(sh_, locFlash_, &fk, SHADER_UNIFORM_FLOAT); SetShaderValue(sh_, locFlashPos_, &fp, SHADER_UNIFORM_VEC3);
     const int one = 1; SetShaderValue(sh_, locUseAtlas_, &one, SHADER_UNIFORM_INT);
+#if !defined(__aarch64__)
+    const bool shipDrawn = playerOk_ && deadT_ < 0.f && !(camMode_ > 0.5f && camMode_ < 1.5f);
+    {   // t407 (PC, Options > Shadows): the ship's soft sun shadow, an ellipsoid fitted to the hull + wings (model space)
+        const int q = r3d_ ? r3d_->groundShadowQuality() : 0;
+        const float k = (q > 0 && shipDrawn) ? (q >= 2 ? 0.78f : 0.6f) : 0.f;
+        SetShaderValue(sh_, locShipShK_, &k, SHADER_UNIFORM_FLOAT);
+        if (k > 0.f) {
+            const Matrix E = MatrixMultiply(MatrixMultiply(MatrixScale(5.0f, 0.9f, 3.6f), MatrixTranslate(playerC_.x, playerC_.y, playerC_.z)),
+                                            MatrixMultiply(player_.transform, plM_));
+            SetShaderValueMatrix(sh_, locShipInv_, MatrixInvert(E));
+        }
+    }
+    bool shipGlass = false;   // t407: the player's canopy glass goes last, after every opaque mesh
+#endif
     // trench segments from behind the camera to the draw distance (t275: and under every visible surface tile beside the trench)
     float cu, cy; const float cs = project(c.position, pl_.s, cu, cy);
     long g0 = (long)floorf((cs - kSegDrawBack) / SEG), g1 = (long)floorf((cs + kSegDrawFwd) / SEG);
@@ -1862,7 +1898,19 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
         const float dk = 1.f - 0.25f * hullDmg_;
         for (int i = 0; i < player_.materialCount; i++) { Color& mc = player_.materials[i].maps[MATERIAL_MAP_DIFFUSE].color; keep[i] = mc;
             mc = Color{(unsigned char)(mc.r * dk), (unsigned char)(mc.g * dk), (unsigned char)(mc.b * dk), mc.a}; }
+#if !defined(__aarch64__)
+        skipEnvMats_ = r3d_ && r3d_->playerEnvMaterial(3);   // t407 (PC): glass + chrome as in the other levels (Reflections option)
+#endif
         drawShipModel(player_, plM_, pl_.s, Color{255, 60, 40, 255}, hitFlash_ * 0.35f);
+#if !defined(__aarch64__)
+        if (skipEnvMats_) {
+            skipEnvMats_ = false;
+            const float hf = Clamp(hitFlash_ * 0.35f, 0.f, 1.f);   // the hull's red hit flash, as a tint on the metal
+            const Color tint{255, (unsigned char)(255 - 195 * hf), (unsigned char)(255 - 215 * hf), 255};
+            r3d_->drawPlayerEnvParts(player_, plM_, 0, c.position, Vector3Negate(sun_), Vector3Normalize({-0.42f, 0.16f, -0.89f}), 0.2f, tint);
+            shipGlass = true;
+        }
+#endif
         for (int i = 0; i < player_.materialCount; i++) player_.materials[i].maps[MATERIAL_MAP_DIFFUSE].color = keep[i];
         const int z0 = 0; SetShaderValue(sh_, locDmgN_, &z0, SHADER_UNIFORM_INT); SetShaderValue(sh_, locHoleN_, &z0, SHADER_UNIFORM_INT);
     }
@@ -1892,6 +1940,10 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
         setTrenchUniform(ch.s);
         drawShipModel(chaser_, M, ch.s, Color{255, 255, 255, 255}, 0.f);
     }
+#if !defined(__aarch64__)
+    if (shipGlass && r3d_) r3d_->drawPlayerEnvParts(player_, plM_, 1, c.position, Vector3Negate(sun_), Vector3Normalize({-0.42f, 0.16f, -0.89f}), 0.2f, WHITE);
+    { const float z0 = 0.f; SetShaderValue(sh_, locShipShK_, &z0, SHADER_UNIFORM_FLOAT); }
+#endif
 }
 
 void TrenchRun::drawGlows(const Camera3D& c, float t) {
@@ -2117,6 +2169,7 @@ void TrenchRun::hud(const View& view, float t, float W, float H) {
 }
 
 void TrenchRun::draw(Render3D& r3d, const View& view, float t, float renderScale) {
+    r3d_ = &r3d;   // t407
     const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     ClearBackground(Color{3, 3, 7, 255});
     Camera3D c = makeCamera(t);
