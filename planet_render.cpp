@@ -74,15 +74,16 @@ const char* PT_SHADOW_FS = R"(#version 330
 in vec2 q; in float fade; out vec4 o;
 void main(){ float d = length(q); float a = (1.0 - smoothstep(0.35, 1.0, d)) * 0.45 * fade; o = vec4(0.05, 0.02, 0.12, a); })";
 // Craft shadows: vertices already lie on the terrain; uv is the unit-ellipse coordinate.
+// t416: vertexColor.r carries a per-craft softness factor / 2 (softer over low ground, sharper over ridges).
 const char* PT_CRAFT_SHADOW_VS = R"(#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
-uniform mat4 mvp; out vec2 q; out float fade;
-void main(){ q = vertexTexCoord; fade = vertexColor.a; gl_Position = mvp * vec4(vertexPosition, 1.0); })";
+uniform mat4 mvp; out vec2 q; out float fade; out float softK;
+void main(){ q = vertexTexCoord; fade = vertexColor.a; softK = vertexColor.r * 2.0; gl_Position = mvp * vec4(vertexPosition, 1.0); })";
 const char* PT_CRAFT_SHADOW_FS = R"(#version 330
-in vec2 q; in float fade; uniform float softness; out vec4 o;
+in vec2 q; in float fade; in float softK; uniform float softness; out vec4 o;
 void main(){
   float d = length(q);
-  float a = (1.0 - smoothstep(clamp(softness, 0.05, 0.8), 1.0, d)) * fade;
+  float a = (1.0 - smoothstep(clamp(softness * softK, 0.05, 0.8), 1.0, d)) * fade;
   o = vec4(0.05, 0.02, 0.12, a);
 })";
 
@@ -353,7 +354,7 @@ void PlanetRenderer::draw(const Matrix& layer, float base, float scroll, float x
     rlDrawRenderBatchActive();
 }
 
-void PlanetRenderer::drawCraftShadows(const Matrix& layer, float base, float scroll, Vector3 toSun,
+void PlanetRenderer::drawCraftShadows(const Matrix& layer, float base, float scroll, Vector3 toSun, const Camera3D& cam,
                                       const CraftCaster* casters, int count, int quality) {
     if (!inited_ || !casters || count <= 0 || quality < 1 || craftShadowSh_.id == 0) return;
     const Vector3 L = Vector3Normalize(toSun);
@@ -375,32 +376,48 @@ void PlanetRenderer::drawCraftShadows(const Matrix& layer, float base, float scr
     const float upL = fmaxf(L.y, 0.12f);
     const Vector2 dir = hl > 1e-4f ? Vector2{-L.x / hl, -L.z / hl} : Vector2{1.f, 0.f};
     const Vector2 perp{-dir.y, dir.x};
+    // t416: the old shadow walked the real sun ray down the ~18 units to the ground, which at the levels'
+    // sun angles put it a whole screen away (or off it). Now it sits under the craft as seen on screen and
+    // is nudged away from the sun by at most ~1 inch of screen (96 px of 1080, scales with the window).
+    const Vector3 eye = Vector3Transform(cam.position, inv);
+    const int sw = std::max(1, GetScreenWidth()), sh = std::max(1, GetScreenHeight());
+    constexpr float kInch = 96.f / 1080.f;                         // one inch as a fraction of the screen height
+    const float sunK = Clamp((hl / upL) / 0.5f, 0.3f, 1.f);        // sun near overhead: shadow nearly under the craft
+    const float gap0 = -base;                                      // craft plane to terrain at height 0
 
     for (int ci = 0; ci < count; ci++) {
         const Vector3 g = Vector3Transform(casters[ci].world, inv);
         const float radius = fmaxf(0.08f, casters[ci].radius);
-        // First guess: drop straight down, then walk the sun ray onto the surface.
+        // The craft flies level; the terrain moves under it. Gap to the ground straight below, every frame.
+        const float gap = g.y - (base + planet::surface(p_, g.x, g.z - scroll));
+        if (gap < -2.f) continue;   // well below the mesh (off the terrain / wrong space)
+        // How raised the ground under the craft is: +1 ridge (1.5+ units up) .. -1 low ground / lakes.
+        const float k = Clamp((gap0 - gap) / 1.5f, -1.f, 1.f);
+        // Anchor: where the line of sight through the craft meets the terrain (so it is under the craft on screen).
         float tx = g.x, tz = g.z;
-        float hy = base + planet::surface(p_, tx, tz - scroll);
-        float alt = g.y - hy;
-        if (alt < -2.f) continue;   // well below the mesh (off the terrain / wrong space)
-        for (int it = 0; it < 6; it++) {
-            hy = base + planet::surface(p_, tx, tz - scroll);
-            const float dy = g.y - hy;
-            const float t = dy / upL;
-            const float nx = g.x - L.x * t, nz = g.z - L.z * t;
-            if (fabsf(nx - tx) + fabsf(nz - tz) < 0.01f) { tx = nx; tz = nz; break; }
-            tx = nx; tz = nz;
+        const Vector3 R = Vector3Normalize(Vector3Subtract(g, eye));
+        if (cam.projection == CAMERA_PERSPECTIVE && R.y < -0.2f) {
+            float s = fmaxf(0.f, gap) / -R.y;
+            for (int it = 0; it < 5; it++) {
+                const float hy = base + planet::surface(p_, g.x + R.x * s, g.z + R.z * s - scroll);
+                s = fmaxf(0.f, (g.y - hy) / -R.y);
+            }
+            tx = g.x + R.x * s; tz = g.z + R.z * s;
         }
-        hy = base + planet::surface(p_, tx, tz - scroll);
-        alt = fmaxf(0.f, g.y - hy);
-        const float len = fminf(alt * hl / upL, alt * 3.5f);
-        const float grow = 1.f + 0.45f * fminf(alt / 28.f, 1.f);
-        const float r = radius * grow;
-        const float fade = maxA * sunFade * (1.f - Clamp((alt - 10.f) / 30.f, 0.f, 1.f));
+        // Screen pixels per ground unit along the sun direction (the layer is not a rigid transform, so measure it).
+        const float hyA = base + planet::surface(p_, tx, tz - scroll);
+        const Vector2 sa = GetWorldToScreenEx(Vector3Transform(Vector3{tx, hyA, tz}, layer), cam, sw, sh);
+        const Vector2 sb = GetWorldToScreenEx(Vector3Transform(Vector3{tx + dir.x, hyA, tz + dir.y}, layer), cam, sw, sh);
+        const float pxPerUnit = fmaxf(1.f, Vector2Distance(sa, sb));
+        // Offset: ridges keep it close (0.6 inch), low ground lets it drift further, never past 1 inch.
+        const float off = kInch * (float)sh / pxPerUnit * Clamp(0.85f - 0.25f * k, 0.6f, 1.f) * sunK;
+        const float r = radius * 1.5f * (1.f + 0.3f * k);          // about the craft's size; bigger over raised ground, smaller over low
+        const float softF = Clamp(1.f - 0.45f * k, 0.55f, 1.45f);  // sharper over raised ground, softer over low
+        const float climb = Clamp((gap - gap0 - 6.f) / 14.f, 0.f, 1.f);   // liftoff: the ground falls away, the shadow fades
+        const float fade = maxA * sunFade * (0.85f + 0.15f * k) * (1.f - climb);
         if (fade < 0.02f) continue;
-        const Vector2 c{tx + dir.x * len * 0.5f, tz + dir.y * len * 0.5f};
-        const float ext = r + len * 0.5f;
+        const Vector2 c{tx + dir.x * off, tz + dir.y * off};
+        const float ext = r * 1.12f;                               // a slight stretch along the sun direction
         const unsigned short baseV = (unsigned short)(vtx.size() / 3);
         if ((int)baseV + N * N >= 65535) break;
         for (int j = 0; j < N; j++) {
@@ -413,7 +430,8 @@ void PlanetRenderer::drawCraftShadows(const Matrix& layer, float base, float scr
                 vtx.insert(vtx.end(), {px, py, pz});
                 uv.insert(uv.end(), {u, v});
                 const unsigned char a = (unsigned char)std::clamp((int)(fade * 255.f + 0.5f), 0, 255);
-                col.insert(col.end(), {12, 6, 30, a});
+                const unsigned char sf = (unsigned char)std::clamp((int)(softF * 0.5f * 255.f + 0.5f), 0, 255);
+                col.insert(col.end(), {sf, 6, 30, a});
             }
         }
         for (int j = 0; j < N - 1; j++)

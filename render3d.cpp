@@ -3907,7 +3907,7 @@ void Render3D::drawPlanet(const Background::Bg3D& it, float halfH, float visHalf
     planet_->pump(planet_->covered(x0, x1, Z0 - S, Z1 - S) ? 3 : 64);
     planet_->draw(layer, base, S, x0, x1, Z0 - S, Z1 - S, renderCamera().position, planetPropFar_);
     if (groundShadowQuality_ > 0 && !craftShadows_.empty())
-        planet_->drawCraftShadows(layer, base, S, sceneToSun_, craftShadows_.data(), (int)craftShadows_.size(), groundShadowQuality_);
+        planet_->drawCraftShadows(layer, base, S, sceneToSun_, renderCamera(), craftShadows_.data(), (int)craftShadows_.size(), groundShadowQuality_);
     const PlanetRenderer::Stats& st = planet_->stats;
     bgTris_ += st.terrainTris + st.propTris + st.shadowQuads * 2;
     if (groundDrop_ <= 0.f) drawGroundGuns(layer, S);

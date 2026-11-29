@@ -31,10 +31,12 @@ public:
     void draw(const Matrix& layer, float base, float scroll, float x0, float x1, float z0, float z1,
               Vector3 eye, float propFar);
     bool covered(float x0, float x1, float z0, float z1) const;  // every chunk of the rect resident
-    // Dynamic player/enemy shadows: sun-projected and height-sampled so they sit on the terrain.
+    // Dynamic player/enemy shadows: height-sampled so they sit on the terrain, kept near the craft on screen.
     // quality 0 = off, 1 = low (one quad), 2 = high (conforming grid). Caster positions are world-space.
+    // t416: placed under the craft as seen through `cam`, nudged up to ~1 inch of screen away from the sun;
+    // size / sharpness / darkness follow the gap to the terrain directly below (ridges: bigger, sharper, nearer).
     struct CraftCaster { Vector3 world; float radius; };
-    void drawCraftShadows(const Matrix& layer, float base, float scroll, Vector3 toSun,
+    void drawCraftShadows(const Matrix& layer, float base, float scroll, Vector3 toSun, const Camera3D& cam,
                           const CraftCaster* casters, int count, int quality);
     Stats stats;
 private:
