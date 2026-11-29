@@ -1,5 +1,6 @@
 #include "cutscene.hpp"
 #include "render3d.hpp"
+#include "talking_character.hpp"
 #include "entities.hpp"
 #include "ui_theme.hpp"
 #include "raymath.h"
@@ -15,8 +16,22 @@ Cutscene::~Cutscene() {
     if (heroModelLoaded_) UnloadModel(heroModel_);
 }
 
+// t400: the tablet build prefers a "<name>_tablet.glb" beside the model (smaller textures), like the hero ship
+static std::string characterModelPath(Assets& assets, const std::string& rel) {
+    std::string path = assets.path(rel);
+#if defined(__aarch64__)
+    const std::size_t dot = path.rfind(".glb");
+    if (dot != std::string::npos) {
+        const std::string tablet = path.substr(0, dot) + "_tablet.glb";
+        if (FileExists(tablet.c_str())) path = tablet;
+    }
+#endif
+    return path;
+}
+
 bool Cutscene::load(const std::string& id, Assets& assets) {
     if (heroModelLoaded_) { UnloadModel(heroModel_); heroModel_ = {}; heroModelLoaded_ = false; }
+    talk_.reset();
     assets_ = &assets;
     steps_.clear(); actors_.clear(); idx_ = 0; t_ = 0; done_ = true;
     bgImage_ = nullptr; title_.clear(); fade_ = 1; fadeFrom_ = 1; fadeTo_ = 0;
@@ -33,9 +48,18 @@ bool Cutscene::load(const std::string& id, Assets& assets) {
             if (j.contains("from")) st.a = {j["from"][0], j["from"][1]};
             if (j.contains("to")) st.b = {j["to"][0], j["to"][1]};
             if (j.contains("color")) st.color = {(unsigned char)j["color"][0].get<int>(), (unsigned char)j["color"][1].get<int>(), (unsigned char)j["color"][2].get<int>(), 255};
+            st.model = j.value("model", ""); st.visemes = j.value("visemes", ""); st.voice = j.value("voice", ""); st.idle = j.value("idle", 3.0f);
             steps_.push_back(st);
         }
     } catch (const std::exception& e) { fprintf(stderr, "CUTSCENE bad %s: %s\n", id.c_str(), e.what()); return false; }
+    for (const Step& st : steps_) {   // t400: load the talking close-up now so its step starts without a hitch
+        if (st.type != "character" || talk_) continue;
+        talk_ = std::make_unique<TalkingCharacter>();
+        if (!talk_->load(characterModelPath(assets, st.model), assets.path(st.visemes), assets.path(st.voice))) {
+            fprintf(stderr, "CUTSCENE missing character %s\n", st.model.c_str());
+            talk_.reset();
+        }
+    }
     done_ = steps_.empty();
     if (!done_) begin();
     return !done_;
@@ -49,6 +73,7 @@ void Cutscene::begin() {
     else if (st.type == "fade") { fadeFrom_ = st.from; fadeTo_ = st.to; }
     else if (st.type == "shake") shake_ = st.amount;
     else if (st.type == "title") title_ = st.text;
+    else if (st.type == "character") { if (talk_) talk_->start(st.idle); }
     else if (st.type == "actor") {
         Actor a; a.id = st.actor; a.a = st.a; a.b = st.b; a.dur = st.duration; a.size = st.amount > 0 ? st.amount : 1;
         a.flip = st.b.x < st.a.x;
@@ -75,10 +100,21 @@ void Cutscene::update(float dt, Audio& audio) {
     for (auto& a : actors_) a.t = std::fmin(a.t + dt, a.dur);
     bool tap = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER);
     // SKIP button: top-right corner
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && GetMouseX() > GetScreenWidth() - 160 && GetMouseY() < 70) { done_ = true; return; }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && GetMouseX() > GetScreenWidth() - 160 && GetMouseY() < 70) {
+        if (talk_) talk_->stop();
+        audio.voiceDuck(false);
+        done_ = true; return;
+    }
     Step& st = steps_[idx_];
     bool next = false;
-    if (st.type == "dialog") {
+    if (st.type == "character") {   // idle, then the voice line with lip sync; a tap skips the close-up
+        if (!talk_) next = true;
+        else {
+            talk_->update(dt);
+            if (tap) talk_->stop();
+            next = tap || talk_->finished();
+        }
+    } else if (st.type == "dialog") {
         chars_ += dt * 40;
         if (tap) { if (chars_ < st.text.size()) chars_ = (float)st.text.size(); else next = true; }
     } else if (st.type == "sfx") {
@@ -95,6 +131,8 @@ void Cutscene::update(float dt, Audio& audio) {
         next = t_ >= st.duration || tap;
     }
     if (next) { idx_++; begin(); }
+    // t400: title music dips under the voice line
+    audio.voiceDuck(!done_ && talk_ && steps_[idx_].type == "character" && talk_->speaking());
 }
 
 void Cutscene::draw(float W, float H, float s, const Texture2D& glow) const {
@@ -107,6 +145,14 @@ void Cutscene::draw(float W, float H, float s, const Texture2D& glow) const {
         BeginBlendMode(BLEND_ADDITIVE);
         DrawTexturePro(glow, {0, 0, (float)glow.width, (float)glow.height}, {W * 0.6f + off.x, H * 0.4f + off.y, W, H}, {W / 2, H / 2}, 0, Fade(bgColor_.r + bgColor_.g + bgColor_.b > 60 ? bgColor_ : Color{60, 80, 200, 255}, 0.5f));
         EndBlendMode();
+    }
+    const bool closeUp = !done_ && talk_ && steps_[idx_].type == "character";
+    if (closeUp) {   // t400: real-time 3D talking close-up; the title banner and the ships wait for the next steps
+        talk_->draw();
+        if (!steps_[idx_].speaker.empty()) ui::captionL(steps_[idx_].speaker.c_str(), W * 0.06f, H * 0.86f, 30 * s, s, ui::kAmber);
+        ui::captionL("SKIP >>", W - 140 * s, 20 * s, 24 * s, s, RAYWHITE, 0.7f);
+        if (fade_ > 0) ui::backdrop(fade_);
+        return;
     }
     for (auto& a : actors_) {
         float k = a.dur > 0 ? a.t / a.dur : 1;

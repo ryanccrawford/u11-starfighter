@@ -2,11 +2,14 @@
 #include "assets.hpp"
 #include "audio.hpp"
 #include "raylib.h"
+#include "talking_character.hpp"
+#include <memory>
 #include <string>
 #include <vector>
 
 // Data-driven cutscene: assets/cutscenes/<id>.json = { "steps": [ ... ] }
-// Step types: background, actor, dialog, wait, fade, shake, sfx, title.
+// Step types: background, actor, dialog, wait, fade, shake, sfx, title, character.
+// character (t400): real-time 3D talking close-up = { model, visemes, voice, idle (s of idle before the line), speaker }.
 // Tap advances dialog (first tap completes the typewriter); SKIP button ends it.
 class Cutscene {
 public:
@@ -18,8 +21,8 @@ public:
 
 private:
     struct Step {
-        std::string type, text, speaker, portrait, image, sprite, actor, sfx;
-        float duration = 1, from = 0, to = 1, amount = 0.5f;
+        std::string type, text, speaker, portrait, image, sprite, actor, sfx, model, visemes, voice;
+        float duration = 1, from = 0, to = 1, amount = 0.5f, idle = 3;
         Vector2 a{}, b{};  // actor path, normalized screen coords
         Color color = WHITE;
     };
@@ -37,4 +40,5 @@ private:
     Assets* assets_ = nullptr;
     mutable Model heroModel_{};
     bool heroModelLoaded_ = false;
+    std::unique_ptr<TalkingCharacter> talk_;   // preloaded by load() when the scene has a character step
 };
