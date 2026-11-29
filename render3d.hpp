@@ -250,6 +250,7 @@ private:
     std::vector<SilSrc> silSrc_;           // parallel to craftShadows_ (casters added with a model)
     RenderTexture2D silRt_{}; Shader silSh_{}; Material silMat_{}; bool silTried_ = false;
     int silLocTile_ = -1, silLocCen_ = -1, silLocSun_ = -1, silLocUpL_ = -1;
+    bool framed_ = false;                  // beginFrame has run once (silhouette casters use its camera)
     int groundShadowQuality_ = 0;
     // ---- player glass / chrome (PC): environment-mapped metal + sorted transparent canopy ----
     struct EnvLook {

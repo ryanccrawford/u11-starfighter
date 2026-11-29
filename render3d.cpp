@@ -2014,6 +2014,7 @@ void Render3D::drawVolFog(bool nearPass, float destW, float destH) const {
 
 void Render3D::beginFrame(const View& view, Color clear, float cameraTurn) {
     view_ = view; cameraTurn_ = Clamp(cameraTurn, -1.f, 1.f); plumes_.clear();
+    framed_ = true;   // t423
     if (!ok_) return;
     setupCamera();
     ensureSceneRt();
@@ -3893,6 +3894,7 @@ void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth, b
 #if !defined(__aarch64__)
     if (!ok_ || groundShadowQuality_ <= 0) return;
     if (player && hidePlayer_) return;
+    if (!framed_) return;   // the camera / view come from the previous beginFrame: none yet on the first frame
     PlanetRenderer::CraftCaster c;
     c.world = toWorld(local, depth);
     const float wpl = CameraSystem::worldPerLocal(view_);
