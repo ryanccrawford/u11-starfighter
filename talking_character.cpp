@@ -196,16 +196,17 @@ bool TalkingCharacter::load(const std::string& glb, const std::string& visemes, 
     locKind_ = GetShaderLocation(shader_, "kind");
     locCut_ = GetShaderLocation(shader_, "alphaCut");
     locOccl_ = GetShaderLocation(shader_, "occl");
-    // Studio rig in the character's space (Y up, she faces +Z, camera at her front-left, slightly above):
-    // warm key high on her right, soft cool fill from the camera side, bright cool rim from behind.
+    // Studio rig in the character's space (Y up, she faces +Z, camera at her front-right, slightly above):
+    // warm key high on her left, soft cool fill from the camera side, bright cool rim from behind.
+    // t415: mirrored in X with the camera so she turns toward screen-right.
     auto set3 = [&](const char* n, Vector3 v) { SetShaderValue(shader_, GetShaderLocation(shader_, n), &v, SHADER_UNIFORM_VEC3); };
     // t411: softer rig: about a quarter less light overall, key:fill near 2:1, gentler rim
     // t414: every light (and so its specular / terminator / glint terms) a further 25% dimmer, same ratios
-    constexpr float kLightScale = 0.75f;
+    constexpr float kLightScale = 0.5625f;   // t415: another 25% dimmer (0.75 * 0.75)
     auto sc = [&](Vector3 v) { return Vector3Scale(v, kLightScale); };
-    set3("keyDir", Vector3Normalize({-0.62f, 0.55f, 0.66f}));  set3("keyCol", sc({1.02f, 0.92f, 0.81f}));
-    set3("fillDir", Vector3Normalize({0.85f, 0.12f, 0.60f}));  set3("fillCol", sc({0.44f, 0.46f, 0.52f}));
-    set3("rimDir", Vector3Normalize({0.45f, 0.45f, -0.80f}));  set3("rimCol", sc({0.85f, 0.93f, 1.12f}));
+    set3("keyDir", Vector3Normalize({0.62f, 0.55f, 0.66f}));  set3("keyCol", sc({1.02f, 0.92f, 0.81f}));
+    set3("fillDir", Vector3Normalize({-0.85f, 0.12f, 0.60f}));  set3("fillCol", sc({0.44f, 0.46f, 0.52f}));
+    set3("rimDir", Vector3Normalize({-0.45f, 0.45f, -0.80f}));  set3("rimCol", sc({0.85f, 0.93f, 1.12f}));
     set3("ambient", sc({0.034f, 0.036f, 0.046f}));
     for (int i = 0; i < model_.materialCount; i++) model_.materials[i].shader = shader_;
     if (IsAudioDeviceReady() && FileExists(voice.c_str())) {
@@ -667,12 +668,12 @@ void TalkingCharacter::skin() {
 
 Camera3D TalkingCharacter::camera() const {
     // Head to upper third of the body (crown ~1.93 m down to the chest), from slightly above the top of
-    // her head and a little to her left, so she is seen at a slight angle while her eyes find the lens.
+    // her head and a little to her right (t415: mirrored, she turns toward screen-right), so she is seen at a slight angle while her eyes find the lens.
     Camera3D c{};
-    c.position = {0.36f, 1.91f, 1.50f};
+    c.position = {-0.36f, 1.91f, 1.50f};
     c.target = {0.f, 1.675f, 0.03f};
     c.up = {0, 1, 0};
-    c.fovy = 23.f;
+    c.fovy = 19.24f;   // t415: face 20% larger: tan(fovy/2) = tan(11.5 deg) / 1.2
     c.projection = CAMERA_PERSPECTIVE;
     return c;
 }
