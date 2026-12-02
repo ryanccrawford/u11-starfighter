@@ -72,6 +72,15 @@ private:
     Mesh turretBase_{}, turretHead_{}, turretGun_{}, cube_{}, bombMesh_{};
     Shader sh_{}; bool shOk_ = false;
     int locDmgSpot_ = -1, locDmgHeat_ = -1, locDmgN_ = -1, locHole_ = -1, locHoleN_ = -1;   // t267 visible hull damage
+    int locShipShK_ = -1;   // t407 (PC): the player ship's soft sun shadow on the trench
+    // t423 (PC): that shadow is the ship's silhouette seen from the sun (texture unit kSilUnit while the trench draws)
+    static constexpr int kSilUnit = 13;
+    RenderTexture2D silRt_{}, silRtPair_[2]{}; int silCur_ = 0; Mesh silMesh_{}; Shader silSh_{}; Material silMat_{}; bool silTried_ = false, silOk_ = false, silBound_ = false;
+    Vector3 silCen_{}, silX_{}, silY_{}; float silE_ = 1.f, silHalf_ = 1.f, silModelHalf_ = 0.f; Vector3 silMn_{}, silMx_{};
+    int locSil_ = -1, locSilCen_ = -1, locSilX_ = -1, locSilY_ = -1, locSilE_ = -1, locSilR_ = -1;
+    void renderShipSilhouette();
+    Render3D* r3d_ = nullptr;                 // t407 (PC): set by draw(); lends the player glass + chrome look
+    bool skipEnvMats_ = false;                // t407 (PC): drawShipModel leaves the glass / chrome meshes to Render3D
     int locTrenchInv_ = -1, locSun_ = -1, locCam_ = -1, locTime_ = -1, locUseAtlas_ = -1, locFog_ = -1, locFogK_ = -1,
         locAmb_ = -1, locSpec_ = -1, locHalfW_ = -1, locDepth_ = -1, locTint_ = -1, locGlow_ = -1, locFlash_ = -1, locFlashPos_ = -1;
     Material matAtlas_{}, matPlain_{};

@@ -155,6 +155,15 @@ public:
     // 2 = high (adds the generated starfield environment map with roughness-blurred reflections). PC only.
     void setReflectionQuality(int q) { reflQuality_ = q; }
     void setChromePolish(float p) { chromePolish_ = p; }   // 0 = satin .. 1 = mirror
+    // t407: the Moon Trench draws its own copy of player_starfighter.glb with its trench shader (hull damage,
+    // trench light). On PC it borrows this glass + chrome look for the same GLB materials: the caller skips
+    // the meshes playerEnvMaterial() claims and calls drawPlayerEnvParts with pass 0 (metals / lens, opaque)
+    // after its hull and pass 1 (canopy + HUD glass: far to near, premultiplied, no depth writes) after all
+    // its opaque geometry. Both follow the Reflections option; OFF (or the tablet) claims nothing.
+    bool playerEnvMaterial(int mat) const;
+    void drawPlayerEnvParts(Model& m, const Matrix& world, int pass, const Vector3& eye, const Vector3& lightDir,
+                            const Vector3& planetDir, float metalAmb, Color tint);
+    int groundShadowQuality() const { return groundShadowQuality_; }   // t407: Options > Shadows (0 off, 1 low, 2 high)
     // Level 6 chase / orbit camera: DRAWS ships, flames, shields and terrain from this camera while
     // every world position (toWorld, muzzles, hull contacts) still comes from the gameplay camera.
     void setRenderCamera(bool on, const Camera3D& c = Camera3D{}) { rcamOn_ = on; if (on) rcam_ = c; }
@@ -175,9 +184,15 @@ public:
     Vector2 groundGunMuzzle(const GroundGunDraw& g, float scroll, int barrel) const;
     const PlanetRenderer::Stats* planetStats() const { return planet_ ? &planet_->stats : nullptr; }
     // Ground shadows for the player and enemies (Options > Ground Shadows). quality 0/1/2.
-    void clearGroundShadowCasters() { craftShadows_.clear(); }
+    void clearGroundShadowCasters() { craftShadows_.clear(); silSrc_.clear(); }
     void setGroundShadowQuality(int quality) { groundShadowQuality_ = (quality < 0) ? 0 : (quality > 2 ? 2 : quality); }
     void addGroundShadowCaster(Vector2 local, float sizePx, float depth = 0.f);
+    // t423 (PC): a caster that also throws its own model's silhouette (same model / scale / attitude as drawShip).
+    void addGroundShadowCaster(Vector2 local, float sizePx, float depth, bool player, int model, float pitch, float roll);
+    // t423 (PC): render the casters' (and ground guns') silhouettes into the atlas. Before the frame's 2D / scissor pass.
+    void renderShadowAtlas();
+    // t423 (PC): all of a model's visible meshes as one position-only mesh (one draw call per silhouette)
+    static Mesh buildSilhouetteMesh(const Model& m);
     const Camera3D& renderCamera() const { return rcamOn_ ? rcam_ : cam_; }
     Vector3 worldOf(Vector2 local, float depth = 0.f) const { return toWorld(local, depth); }
     void setProfileRoll(float r) { profile_ = r; }  // extra hull roll about the nose (approach side phase)
@@ -233,6 +248,13 @@ private:
     float planetPropFar_ = 400.f;
     Vector3 sceneToSun_{-0.45f, 0.8f, 0.35f}; float sceneTerrainAmb_ = 0.30f;
     std::vector<PlanetRenderer::CraftCaster> craftShadows_;
+    struct SilSrc { Model* m[3]{}; Matrix M[3]{}; int n = 0; Vector3 cen{}; bool player = false; };   // t423 (PC)
+    std::vector<SilSrc> silSrc_;           // parallel to craftShadows_ (casters added with a model)
+    RenderTexture2D silRt_{}, silRtPair_[2]{}; int silCur_ = 0; Shader silSh_{}; Material silMat_{}; bool silTried_ = false;
+    int silLocTile_ = -1, silLocCen_ = -1, silLocSun_ = -1, silLocUpL_ = -1;
+    std::map<const void*, Mesh> silMesh_;   // merged silhouette meshes, per model (keyed by its mesh array: stable when em_ grows)
+    const Mesh& silMeshFor(const Model* m);
+    bool framed_ = false;                  // beginFrame has run once (silhouette casters use its camera)
     int groundShadowQuality_ = 0;
     // ---- player glass / chrome (PC): environment-mapped metal + sorted transparent canopy ----
     struct EnvLook {
@@ -246,6 +268,7 @@ private:
     float chromePolish_ = 0.7f;
     Vector3 sceneL_{-0.4f, -0.8f, -0.45f}; float sceneMetalAmb_ = 0.28f;
     std::vector<char> playerGlassMat_;               // per material: drawn in the transparent pass
+    std::vector<Vector3> extGlassCenter_; const Mesh* extGlassKey_ = nullptr;   // t407: glass centres of the trench's player copy
     std::vector<int> playerGlassMesh_;               // transparent meshes
     std::vector<Vector3> playerGlassCenter_;         // their model-space centres (back-to-front sort)
     void initPlayerEnvLook(const Vector3& L);

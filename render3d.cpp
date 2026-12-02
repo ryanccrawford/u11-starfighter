@@ -2014,6 +2014,7 @@ void Render3D::drawVolFog(bool nearPass, float destW, float destH) const {
 
 void Render3D::beginFrame(const View& view, Color clear, float cameraTurn) {
     view_ = view; cameraTurn_ = Clamp(cameraTurn, -1.f, 1.f); plumes_.clear();
+    framed_ = true;   // t423
     if (!ok_) return;
     setupCamera();
     ensureSceneRt();
@@ -2275,6 +2276,91 @@ void Render3D::drawPlayerModel(Color tint, const Vector3& eye) {
     rlDrawRenderBatchActive();
     rlEnableDepthMask();
     EndBlendMode();
+}
+
+bool Render3D::playerEnvMaterial(int mat) const {
+#if defined(__aarch64__)
+    (void)mat;
+    return false;   // the tablet keeps the original look untouched
+#else
+    if (!envReady_ || reflQuality_ <= 0) return false;
+    for (int i : kPlayerEnvMats) if (i == mat) return true;
+    return false;
+#endif
+}
+
+void Render3D::drawPlayerEnvParts(Model& m, const Matrix& world, int pass, const Vector3& eye, const Vector3& lightDir,
+                                  const Vector3& planetDir, float metalAmb, Color tint) {
+    if (!playerEnvMaterial(3) || m.materialCount < 33 || !m.meshMaterial) return;
+    const int q = std::clamp(reflQuality_, 0, 2);
+    if (q >= 2 && envTex_.id == 0) envTex_ = genStarEnvTexture(1024, 512);
+    const float useEnv = q >= 2 ? 1.f : 0.f, glassAmb = 0.03f;
+    for (EnvLook* e : {&envChrome_, &envAlloy_, &envLens_, &envCanopy_}) {
+        SetShaderValue(e->sh, e->eye, &eye, SHADER_UNIFORM_VEC3);
+        SetShaderValue(e->sh, e->lightDir, &lightDir, SHADER_UNIFORM_VEC3);
+        SetShaderValue(e->sh, e->useEnv, &useEnv, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(e->sh, e->amb, e == &envCanopy_ ? &glassAmb : &metalAmb, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(e->sh, GetShaderLocation(e->sh, "planetDir"), &planetDir, SHADER_UNIFORM_VEC3);
+    }
+    SetShaderValue(envChrome_.sh, envChrome_.polish, &chromePolish_, SHADER_UNIFORM_FLOAT);
+    auto shaderFor = [&](int mat) -> const Shader* {
+        if (mat == 3) return &envChrome_.sh;
+        if (mat == 9) return &envLens_.sh;
+        if (mat == 12 || mat == 13) return &envCanopy_.sh;
+        for (int i : kPlayerAlloyMats) if (i == mat) return &envAlloy_.sh;
+        return nullptr;
+    };
+    const Matrix W = MatrixMultiply(m.transform, world);
+    auto drawOne = [&](int i) {
+        Material& mat = m.materials[m.meshMaterial[i]];
+        const Shader* sh = shaderFor(m.meshMaterial[i]);
+        if (!sh) return;
+        const Shader keepSh = mat.shader;
+        const Texture2D keepEnv = mat.maps[MATERIAL_MAP_HEIGHT].texture;
+        const Color orig = mat.maps[MATERIAL_MAP_DIFFUSE].color;
+        mat.shader = *sh;
+        mat.maps[MATERIAL_MAP_HEIGHT].texture = q >= 2 ? envTex_ : Texture2D{};
+        mat.maps[MATERIAL_MAP_DIFFUSE].color = {(unsigned char)(orig.r * tint.r / 255), (unsigned char)(orig.g * tint.g / 255),
+                                                (unsigned char)(orig.b * tint.b / 255), (unsigned char)(orig.a * tint.a / 255)};
+        DrawMesh(m.meshes[i], mat, W);
+        mat.maps[MATERIAL_MAP_DIFFUSE].color = orig;
+        mat.maps[MATERIAL_MAP_HEIGHT].texture = keepEnv;
+        mat.shader = keepSh;
+    };
+    auto isGlass = [&](int i) { const int mi = m.meshMaterial[i]; return mi == 12 || mi == 13; };
+    if (pass == 0) {
+        for (int i = 0; i < m.meshCount; i++) if (!isGlass(i)) drawOne(i);
+    } else {
+        if (extGlassKey_ != m.meshes) {   // glass mesh centres (model space), once per model
+            extGlassKey_ = m.meshes;
+            extGlassCenter_.assign(m.meshCount, Vector3{});
+            for (int i = 0; i < m.meshCount; i++) {
+                if (!isGlass(i)) continue;
+                const Mesh& me = m.meshes[i];
+                Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                for (int v = 0; me.vertices && v < me.vertexCount; v++) {
+                    const Vector3 p{me.vertices[v * 3], me.vertices[v * 3 + 1], me.vertices[v * 3 + 2]};
+                    lo = Vector3Min(lo, p); hi = Vector3Max(hi, p);
+                }
+                extGlassCenter_[i] = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+            }
+        }
+        std::vector<std::pair<float, int>> order;
+        for (int i = 0; i < m.meshCount; i++) if (isGlass(i)) order.push_back({Vector3DistanceSqr(Vector3Transform(extGlassCenter_[i], W), eye), i});
+        if (order.empty()) return;
+        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        rlDrawRenderBatchActive();
+        BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
+        rlDisableDepthMask();
+        for (const auto& o : order) drawOne(o.second);
+        rlDrawRenderBatchActive();
+        rlEnableDepthMask();
+        EndBlendMode();
+    }
+    // back to this renderer's own planet direction (initPlayerEnvLook)
+    const Vector3 ownPlanet = Vector3Normalize(Vector3{-0.62f, 0.55f, 0.35f});
+    for (EnvLook* e : {&envChrome_, &envAlloy_, &envLens_, &envCanopy_})
+        SetShaderValue(e->sh, GetShaderLocation(e->sh, "planetDir"), &ownPlanet, SHADER_UNIFORM_VEC3);
 }
 
 void Render3D::drawShip(Vector2 local, float sizePx, bool facingBack, float pitch, float roll,
@@ -3804,6 +3890,34 @@ void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth) {
     craftShadows_.push_back(c);
 }
 
+void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth, bool player, int model, float pitch, float roll) {
+#if !defined(__aarch64__)
+    if (!ok_ || groundShadowQuality_ <= 0) return;
+    if (player && hidePlayer_) return;
+    if (!framed_) return;   // the camera / view come from the previous beginFrame: none yet on the first frame
+    PlanetRenderer::CraftCaster c;
+    c.world = toWorld(local, depth);
+    const float wpl = CameraSystem::worldPerLocal(view_);
+    c.radius = fmaxf(0.12f, 0.28f * sizePx * wpl);
+    c.sizeWorld = sizePx * wpl;
+    c.sil = true;
+    // same model, scale and attitude as drawShip()
+    const int mi = (!player && model > 0 && model < (int)em_.size()) ? model : 0;
+    float S = shipScale_;
+    if (player) S *= kPlayerModelScale * (view_.mode == Mode::TopDown ? kTopDownPlayerScaleMul : kSidePlayerScaleMul);
+    else S *= (view_.mode == Mode::SideScroll ? cfg::kSideEnemyScaleMul : cfg::kTopDownEnemyScaleMul) * em_[mi].scaleMul;
+    SilSrc s;
+    s.m[0] = player ? &player_ : &em_[mi].m;
+    s.M[0] = makeShipMatrix(c.world, !player, pitch, roll, S);
+    s.n = 1; s.cen = c.world; s.player = player;
+    craftShadows_.push_back(c);
+    silSrc_.push_back(s);
+#else
+    (void)player; (void)model; (void)pitch; (void)roll;
+    addGroundShadowCaster(local, sizePx, depth);
+#endif
+}
+
 void Render3D::drawPlanet(const Background::Bg3D& it, float halfH, float visHalfW, float pxPerUnit) {
     if (!planet_ || !planet_->ready()) return;
     const float S = it.offset / pxPerUnit, base = kGroundBase, C = planet_->params().chunkSize;
@@ -3822,7 +3936,7 @@ void Render3D::drawPlanet(const Background::Bg3D& it, float halfH, float visHalf
     planet_->pump(planet_->covered(x0, x1, Z0 - S, Z1 - S) ? 3 : 64);
     planet_->draw(layer, base, S, x0, x1, Z0 - S, Z1 - S, renderCamera().position, planetPropFar_);
     if (groundShadowQuality_ > 0 && !craftShadows_.empty())
-        planet_->drawCraftShadows(layer, base, S, sceneToSun_, craftShadows_.data(), (int)craftShadows_.size(), groundShadowQuality_);
+        planet_->drawCraftShadows(layer, base, S, sceneToSun_, renderCamera(), craftShadows_.data(), (int)craftShadows_.size(), groundShadowQuality_);
     const PlanetRenderer::Stats& st = planet_->stats;
     bgTris_ += st.terrainTris + st.propTris + st.shadowQuads * 2;
     if (groundDrop_ <= 0.f) drawGroundGuns(layer, S);
@@ -3838,7 +3952,7 @@ void Render3D::drawPlanet(const Background::Bg3D& it, float halfH, float visHalf
 }
 
 namespace {
-constexpr float kGroundGunScale = 1.0f;   // relative to the Level 3 turret's on-screen size
+constexpr float kGroundGunScale = 0.5f;   // relative to the Level 3 turret's on-screen size (t425: half size, Ryan)
 float groundGunWorldScale(const View& v) { return CameraSystem::worldPerLocal(v) * (kTurretBarrelPixels * v.s / 2.74f) * kGroundGunScale; }
 // Upright version of turretPose on the ground (pre-layer ground space, then `layer`): base and head
 // turn with the yaw, the barrel cluster elevates toward the ship and spins about its own axis.
@@ -3864,6 +3978,139 @@ Vector2 Render3D::groundLocal(float gx, float gy, float groundZ) const {
     if (!ok_) return {};
     const Vector3 r = Vector3Transform({gx, kGroundBase + gy, groundZ}, CameraSystem::backdropLayer(cam_, -kGroundBase));
     return view_.toLocal(GetWorldToScreen(r, renderCamera()));
+}
+
+Mesh Render3D::buildSilhouetteMesh(const Model& m) {
+    Mesh out{};
+#if !defined(__aarch64__)
+    std::vector<float> v;
+    for (int i = 0; i < m.meshCount; i++) {
+        const Mesh& s = m.meshes[i];
+        if (s.vertexCount <= 0 || s.triangleCount <= 0 || !s.vertices) continue;   // hidden parts (exhaust cones) stay out
+        const int tc = s.indices ? s.triangleCount : s.vertexCount / 3;
+        for (int t = 0; t < tc * 3; t++) {
+            const int k = s.indices ? s.indices[t] : t;
+            if (k < 0 || k >= s.vertexCount) continue;
+            v.insert(v.end(), {s.vertices[k * 3], s.vertices[k * 3 + 1], s.vertices[k * 3 + 2]});
+        }
+    }
+    if (v.size() < 9) return out;
+    out.vertexCount = (int)(v.size() / 3) / 3 * 3;
+    out.triangleCount = out.vertexCount / 3;
+    out.vertices = (float*)MemAlloc((unsigned)(out.vertexCount * 3 * sizeof(float)));
+    memcpy(out.vertices, v.data(), (size_t)out.vertexCount * 3 * sizeof(float));
+    UploadMesh(&out, false);
+#else
+    (void)m;
+#endif
+    return out;
+}
+
+const Mesh& Render3D::silMeshFor(const Model* m) {
+    const void* key = m->meshes;
+    auto it = silMesh_.find(key);
+    if (it == silMesh_.end()) it = silMesh_.emplace(key, buildSilhouetteMesh(*m)).first;
+    return it->second;
+}
+
+void Render3D::renderShadowAtlas() {
+#if !defined(__aarch64__)
+    if (planet_) planet_->setSilhouetteAtlas({});
+    if (!ok_ || groundShadowQuality_ <= 0 || !planet_) return;
+    if (!silTried_) {
+        silTried_ = true;
+        // each vertex lands where its shadow falls on the plane through the caster's centre, in the caster's tile
+        static const char* kSilVS = R"(#version 330
+in vec3 vertexPosition; uniform mat4 matModel; uniform vec3 sunL, cen; uniform vec4 tile; uniform float upLMin;
+void main(){ vec3 v = (matModel * vec4(vertexPosition, 1.0)).xyz - cen; vec3 L = normalize(sunL);
+  vec2 p = v.xz - L.xz * v.y / max(L.y, upLMin);
+  gl_Position = vec4(tile.xy + p / tile.w * tile.z, 0.0, 1.0); })";
+        static const char* kSilFS = R"(#version 330
+out vec4 o; void main(){ o = vec4(1.0); })";
+        silSh_ = LoadShaderFromMemory(kSilVS, kSilFS);
+        if (silSh_.id > 0 && silSh_.id != rlGetShaderIdDefault()) {
+            silLocTile_ = GetShaderLocation(silSh_, "tile"); silLocCen_ = GetShaderLocation(silSh_, "cen");
+            silLocSun_ = GetShaderLocation(silSh_, "sunL"); silLocUpL_ = GetShaderLocation(silSh_, "upLMin");
+            silMat_ = LoadMaterialDefault(); silMat_.shader = silSh_;
+            for (RenderTexture2D& rt : silRtPair_) {   // two, alternating: never draw into the one the last frame still samples
+                rt = LoadRenderTexture(2048, 2048);
+                SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR);
+                SetTextureWrap(rt.texture, TEXTURE_WRAP_CLAMP);
+            }
+            silRt_ = silRtPair_[0];
+        } else silSh_ = {};
+        fprintf(stderr, "SHADOW silhouette atlas %s\n", silRt_.id > 0 ? "ready (2048, player 1024, others 128)" : "unavailable (ellipse shadows)");
+    }
+    if (silRt_.id == 0) return;
+    // ground guns: their own geometry (half-size since t425), projected onto the ground at the base
+    if (groundDrop_ <= 0.f && !groundGuns_.empty()) {
+        const float scale = groundGunWorldScale(view_);
+        for (const GroundGunDraw& g : groundGuns_) {
+            const TurretPose pose = groundTurretPose(MatrixIdentity(), {0.f, 0.f, 0.f}, scale, g.yaw, g.pitch, g.barrelAngle, g.recoil);
+            SilSrc s;
+            auto add = [&](const char* path, Matrix M) { BgModel& b = bgModel(path); if (b.ok && s.n < 3) { s.m[s.n] = &b.m; s.M[s.n] = M; s.n++; } };
+            if (g.destroyed) add("ship_interior/hazards/turret_wreck_runtime_v2.glb", pose.base);
+            else {
+                add("ship_interior/hazards/turret_runtime_v2/base.glb", pose.base);
+                add("ship_interior/hazards/turret_runtime_v2/head.glb", pose.head);
+                add("ship_interior/hazards/turret_runtime_v2/barrels.glb", pose.barrels);
+            }
+            if (s.n == 0) continue;
+            PlanetRenderer::CraftCaster c;
+            c.world = {}; c.radius = 0.f; c.sil = true; c.grounded = true;
+            c.gx = g.gx; c.gz = g.gz;
+            c.sizeWorld = 2.74f * scale;      // barrel length (ground units)
+            c.E = 8.f * scale;                // base, head and the barrels' long low-sun shadow
+            craftShadows_.push_back(c);
+            silSrc_.push_back(s);
+        }
+    }
+    if (silSrc_.empty() || silSrc_.size() != craftShadows_.size()) return;
+    constexpr int kAtlas = 2048, kBig = 1024, kSmall = 128;
+    rlDrawRenderBatchActive();
+    silCur_ ^= 1; silRt_ = silRtPair_[silCur_];
+    BeginTextureMode(silRt_);
+    ClearBackground(BLANK);
+    rlDisableDepthTest(); rlDisableBackfaceCulling();
+    rlEnableScissorTest();
+    const Vector3 sun = sceneToSun_;
+    const float upL = silk::upLMin;
+    SetShaderValue(silSh_, silLocSun_, &sun, SHADER_UNIFORM_VEC3);
+    SetShaderValue(silSh_, silLocUpL_, &upL, SHADER_UNIFORM_FLOAT);
+    int small = 0; bool bigUsed = false; static bool warned = false;
+    for (size_t i = 0; i < silSrc_.size(); i++) {
+        PlanetRenderer::CraftCaster& c = craftShadows_[i];
+        const SilSrc& s = silSrc_[i];
+        int x, y, size;
+        if (s.player && !bigUsed) { bigUsed = true; x = 0; y = 0; size = kBig; }
+        else {   // 128 px tiles: right half of the top row (8 x 8), then the bottom half (16 x 8)
+            if (small >= 64 + 128) { c.sil = false; if (!warned) { warned = true; fprintf(stderr, "SHADOW atlas full: %d+ casters\n", small); } continue; }
+            if (small < 64) { x = kBig + (small % 8) * kSmall; y = (small / 8) * kSmall; }
+            else { const int t = small - 64; x = (t % 16) * kSmall; y = kBig + (t / 16) * kSmall; }
+            small++; size = kSmall;
+        }
+        if (!c.grounded) c.E = silk::tileExtent * c.sizeWorld * 0.5f;
+        const float tile[4] = {((float)x + size * 0.5f) / kAtlas * 2.f - 1.f, ((float)y + size * 0.5f) / kAtlas * 2.f - 1.f,
+                               (float)size / kAtlas, c.E};
+        SetShaderValue(silSh_, silLocTile_, tile, SHADER_UNIFORM_VEC4);
+        SetShaderValue(silSh_, silLocCen_, &s.cen, SHADER_UNIFORM_VEC3);
+        rlScissor(x, y, size, size);
+        for (int p = 0; p < s.n; p++) {
+            const Mesh& mm = silMeshFor(s.m[p]);
+            if (mm.vaoId > 0 || mm.vboId) DrawMesh(mm, silMat_, s.M[p]);
+        }
+        rlDrawRenderBatchActive();
+        c.tu = (float)x / kAtlas; c.tv = (float)y / kAtlas; c.ts = (float)size / kAtlas;
+    }
+    rlDisableScissorTest();
+    EndTextureMode();
+#if defined(_WIN32)
+    pcDisplayRebind();
+#endif
+    if (inSceneRt_) { rlEnableFramebuffer(scene_.id); rlViewport(0, 0, scene_.texture.width, scene_.texture.height); }
+    rlEnableDepthTest(); rlEnableBackfaceCulling();
+    planet_->setSilhouetteAtlas(silRt_.texture);
+#endif
 }
 
 Vector2 Render3D::groundGunMuzzle(const GroundGunDraw& g, float scroll, int barrel) const {
