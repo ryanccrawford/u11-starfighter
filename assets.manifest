@@ -1,6 +1,8 @@
 # assets.manifest
 # SHA256  SIZE_BYTES  PATH (relative to repo root)
 # Updated by tools/assets-sync.ps1. Asset binaries are not in git. See ASSETS.md.
+cb8a7f16b6e09c1818ce2cece8a7f5908ac07921eaa0506a09ae4116326c85ed 14263340 assets/characters/stacy/stacy.glb
+71b992b33566f01824ba95faaf60d45f6aea434e60b784f75b130704ecfdc53f 8130608 assets/characters/stacy/stacy_tablet.glb
 179d2a01ab5da861636ce29c7e990a9906950b9b16bbbbf274f3106af457025d 3052117 assets/develop/destroyer/v1/hull_texture.png
 2ce01d946e1e1ffc8d7eecfffbda8623bedd63eaf811a20488c4b69af45babb0 43536 assets/fonts/Oxanium-variable.ttf
 253311de5f843cbf744fe0a8d44e10fb961dd7ccd7a7e17582b7858a19bee0fb 4419368 assets/models/blue_racer.glb
@@ -376,3 +378,4 @@ ad37eb157b6729e99151fc4f2b203eb0aaef9ba81fbac22e692c4c987085960a 900654 assets/t
 4abef096ece5c8ef2e1c6237f40c1fd9e8c98a87c4f0c6701d201d81a23f556e 352844 assets/trench/trench_roar.wav
 a7f626a5c1e81cf1f3894e9d1159cc39c1298ba7eda3902ed438d798610a1f52 37088 assets/trench/turret_shot.wav
 ea33cab4e240932518a4d1099bea73b9682bddd5f67f87560044d34f98b20470 123522 assets/trench/whoosh.wav
+126a729ed64ee00266e3a043f958cb26caac0abf60c19ca103e7e70d4edf52d9 136309 assets/voice/stacy_intro.ogg

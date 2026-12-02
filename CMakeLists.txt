@@ -35,6 +35,7 @@ set(SHOOTER_SOURCES
     player.cpp
     audio.cpp
     cutscene.cpp
+    talking_character.cpp
     profile.cpp
     render3d.cpp
     vfx.cpp

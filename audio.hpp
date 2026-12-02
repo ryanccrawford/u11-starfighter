@@ -33,6 +33,7 @@ public:
     void engine(bool on);        // gameplay engine loop (assets/sfx/engine_noise.json); fades ~0.3 s in/out
     void music(const std::string& path);  // assets-relative MP3/OGG, looped; "" = fade out (1.5 s)
     void updateMusic(float dt);           // every frame: feeds the stream, runs the fades
+    void voiceDuck(bool on) { voiceDuckTgt_ = on ? 1.f : 0.f; }  // t400: music dips while a cutscene voice line plays
     void hum(bool on);           // play-session background hum (assets/sfx/background_hum.json); fades ~0.5 s
     // t235: plasma lance layers and the Liftoff / Planetfall flight sound (procedural WAVs in assets/sfx,
     // tools/gen_plasma_flight_sfx.py). All of them are single slots in the loop mixer, so nothing stacks;
@@ -59,6 +60,7 @@ private:
     HitSoundGate hitGate_;
     Music mus_{}; bool musLoaded_ = false; std::string musPath_, musWant_; float musGain_ = 0;
     float duck_ = 0, duckTgt_ = 0;  // t235: music ducks (never below 65 %) under the flight roar
+    float voiceDuck_ = 0, voiceDuckTgt_ = 0;  // t400: music at 40 % under a cutscene voice line
     bool engineOn_ = false;         // t235: engine(on) of this frame; off (death, pause, menus) mutes the lance / flight layers
     AudioStream engStream_{};
     bool engLoaded_ = false;

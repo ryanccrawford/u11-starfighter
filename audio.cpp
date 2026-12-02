@@ -357,7 +357,8 @@ void Audio::updateMusic(float dt) {
     const bool want = !musWant_.empty() && musWant_ == musPath_;
     musGain_ = want ? std::min(1.f, musGain_ + dt / 1.0f) : std::max(0.f, musGain_ - dt / 1.5f);
     duck_ += (duckTgt_ - duck_) * std::fmin(1.f, dt * 3.f);   // t235: under the flight roar, never below 65 %
-    SetMusicVolume(mus_, musGain_ * kMusicMix * cfg::dev.musicLevel * (1.f - 0.35f * duck_));
+    voiceDuck_ += (voiceDuckTgt_ - voiceDuck_) * std::fmin(1.f, dt * 4.f);   // t400: under a cutscene voice line
+    SetMusicVolume(mus_, musGain_ * kMusicMix * cfg::dev.musicLevel * (1.f - 0.35f * duck_) * (1.f - 0.6f * voiceDuck_));
     UpdateMusicStream(mus_);
     if (!want && musGain_ <= 0) {  // faded out: free it (next level's song loads on demand)
         StopMusicStream(mus_); UnloadMusicStream(mus_); musLoaded_ = false; musPath_.clear();
