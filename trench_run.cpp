@@ -1,3 +1,4 @@
+#include "platform.hpp"
 // t252: Moon Base trench run (see trench_run.hpp).
 #include "trench_run.hpp"
 #include "player.hpp"
@@ -8,7 +9,7 @@
 #include "config.hpp"
 #include "ui_theme.hpp"
 #include "rlgl.h"
-#if defined(_WIN32)
+#if defined(U11_HQ)
 #include "pc_display.hpp"
 #endif
 #include <cmath>
@@ -22,7 +23,7 @@
 namespace {
 constexpr float W2 = TrenchRun::kHalfW, DD = TrenchRun::kDepth, SEG = TrenchRun::kSeg;
 constexpr float kSMin = -1600.f, kSLen = 42000.f;
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
 constexpr float kSegDrawBack = 40.f, kSegDrawFwd = 500.f, kSegLodDist = 200.f, kTileReachBase = 400.f;
 constexpr bool kTrenchTablet = true;
 #else
@@ -638,7 +639,7 @@ void TrenchRun::loadShips() {
         return true;
     };
     const char* playerPath = "assets/models/player_starfighter.glb";
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
     if (FileExists("assets/models/player_starfighter_tablet.glb"))
         playerPath = "assets/models/player_starfighter_tablet.glb";
 #endif
@@ -689,7 +690,7 @@ bool TrenchRun::init() {
     path_.build(kSLen);
     buildPathGrid();
     sun_ = Vector3Normalize({0.50f, 0.78f, 0.36f});
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
     sh_ = LoadShaderFromMemory(kVS, kFSTablet);
 #else
     sh_ = LoadShaderFromMemory(kVS, kFS);
@@ -709,9 +710,9 @@ bool TrenchRun::init() {
     locDmgSpot_ = GetShaderLocation(sh_, "dmgSpot"); locDmgHeat_ = GetShaderLocation(sh_, "dmgHeat"); locDmgN_ = GetShaderLocation(sh_, "dmgN");
     locHole_ = GetShaderLocation(sh_, "dmgHole"); locHoleN_ = GetShaderLocation(sh_, "holeN");
     { const int z0 = 0; SetShaderValue(sh_, locDmgN_, &z0, SHADER_UNIFORM_INT); SetShaderValue(sh_, locHoleN_, &z0, SHADER_UNIFORM_INT); }
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     locShipShK_ = GetShaderLocation(sh_, "shipShK");
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     locSil_ = GetShaderLocation(sh_, "shipSil"); locSilCen_ = GetShaderLocation(sh_, "silCen"); locSilX_ = GetShaderLocation(sh_, "silX");
     locSilY_ = GetShaderLocation(sh_, "silY"); locSilE_ = GetShaderLocation(sh_, "silE"); locSilR_ = GetShaderLocation(sh_, "silR");
 #endif
@@ -721,7 +722,7 @@ bool TrenchRun::init() {
     albedo_ = LoadTexture("assets/trench/trench_albedo.png"); normal_ = LoadTexture("assets/trench/trench_normal.png");
     if (albedo_.id) { GenTextureMipmaps(&albedo_); SetTextureFilter(albedo_, TEXTURE_FILTER_TRILINEAR); }
     if (normal_.id) { GenTextureMipmaps(&normal_); SetTextureFilter(normal_, TEXTURE_FILTER_TRILINEAR); }
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     // t407 (PC): 16x anisotropic filtering keeps the plating sharp where the trench floor / walls run away
     // from the camera at grazing angles (trilinear alone blurs them into a smear); the mipmaps stay.
     if (albedo_.id) SetTextureFilter(albedo_, TEXTURE_FILTER_ANISOTROPIC_16X);
@@ -1765,7 +1766,7 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
     else if (scrapeT_ > 0) { fk = 0.25f; fp = plPos_; }
     SetShaderValue(sh_, locFlash_, &fk, SHADER_UNIFORM_FLOAT); SetShaderValue(sh_, locFlashPos_, &fp, SHADER_UNIFORM_VEC3);
     const int one = 1; SetShaderValue(sh_, locUseAtlas_, &one, SHADER_UNIFORM_INT);
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     const bool shipDrawn = playerOk_ && deadT_ < 0.f && !(camMode_ > 0.5f && camMode_ < 1.5f);
     {   // t407 (PC, Options > Shadows): the ship's soft sun shadow, an ellipsoid fitted to the hull + wings (model space)
         const int q = r3d_ ? r3d_->groundShadowQuality() : 0;
@@ -1914,11 +1915,11 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
         const float dk = 1.f - 0.25f * hullDmg_;
         for (int i = 0; i < player_.materialCount; i++) { Color& mc = player_.materials[i].maps[MATERIAL_MAP_DIFFUSE].color; keep[i] = mc;
             mc = Color{(unsigned char)(mc.r * dk), (unsigned char)(mc.g * dk), (unsigned char)(mc.b * dk), mc.a}; }
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
         skipEnvMats_ = r3d_ && r3d_->playerEnvMaterial(3);   // t407 (PC): glass + chrome as in the other levels (Reflections option)
 #endif
         drawShipModel(player_, plM_, pl_.s, Color{255, 60, 40, 255}, hitFlash_ * 0.35f);
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
         if (skipEnvMats_) {
             skipEnvMats_ = false;
             const float hf = Clamp(hitFlash_ * 0.35f, 0.f, 1.f);   // the hull's red hit flash, as a tint on the metal
@@ -1956,14 +1957,14 @@ void TrenchRun::drawEnv(const Camera3D& c, float t) {
         setTrenchUniform(ch.s);
         drawShipModel(chaser_, M, ch.s, Color{255, 255, 255, 255}, 0.f);
     }
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     if (shipGlass && r3d_) r3d_->drawPlayerEnvParts(player_, plM_, 1, c.position, Vector3Negate(sun_), Vector3Normalize({-0.42f, 0.16f, -0.89f}), 0.2f, WHITE);
     { const float z0 = 0.f; SetShaderValue(sh_, locShipShK_, &z0, SHADER_UNIFORM_FLOAT); }
     if (silBound_) { silBound_ = false; rlActiveTextureSlot(kSilUnit); rlDisableTexture(); rlActiveTextureSlot(0); }
 #endif
 }
 
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
 // t423 (PC): the player ship's silhouette seen from the sun (orthographic, centred on the ship) for its trench shadow.
 void TrenchRun::renderShipSilhouette() {
     silOk_ = false;
@@ -2025,7 +2026,7 @@ out vec4 o; void main(){ o = vec4(1.0); })";
     if (silMesh_.vertexCount > 0) DrawMesh(silMesh_, silMat_, W);
     rlDrawRenderBatchActive();
     EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayRebind();
 #endif
     rlEnableDepthTest(); rlEnableBackfaceCulling();
@@ -2258,7 +2259,7 @@ void TrenchRun::hud(const View& view, float t, float W, float H) {
 void TrenchRun::draw(Render3D& r3d, const View& view, float t, float renderScale) {
     r3d_ = &r3d;   // t407
     const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     renderShipSilhouette();   // t423: own render target, before this frame's clear
 #endif
     ClearBackground(Color{3, 3, 7, 255});

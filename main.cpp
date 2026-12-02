@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "game.hpp"
 #include "config.hpp"
 #include "profile.hpp"
@@ -6,6 +7,9 @@
 #include <cstdlib>
 
 int main() {
+#ifdef __ANDROID__
+    u11AndroidInit();   // cwd = external files dir (assets are adb-pushed there); raylib file loaders follow it
+#endif
 #ifdef _WIN32
     // Windows launchers and shortcuts do not guarantee the executable's
     // directory as the working directory. Runtime assets are packaged beside
@@ -18,7 +22,20 @@ int main() {
     if (getenv("HIDDEN_WINDOW")) flags |= FLAG_WINDOW_HIDDEN;
     SetConfigFlags(flags);
     InitWindow(0, 0, "U11 Starfighter");
-#ifdef _WIN32
+#ifdef __ANDROID__
+    u11AndroidWindowReady();
+    // No assets yet: say how to push them (and pick them up as soon as they land) instead of crashing in the loaders.
+    while (!u11AndroidAssetsPresent() && !WindowShouldClose()) {
+        BeginDrawing();
+        ClearBackground({6, 6, 18, 255});
+        const int fs = GetScreenHeight() / 22;
+        DrawText("U11 Starfighter: assets not found", fs, fs, fs, RAYWHITE);
+        DrawText("From the PC, run tools/push-assets-android.ps1", fs, fs * 3, fs * 3 / 4, LIGHTGRAY);
+        DrawText(TextFormat("Target: %s/assets", u11AndroidFilesDir()), fs, fs * 4, fs * 2 / 3, GRAY);
+        EndDrawing();
+    }
+#endif
+#if defined(_WIN32) || defined(__ANDROID__)
     SetTargetFPS(0);   // PC: no software frame limiter; render as fast as the hardware allows
 #else
     SetTargetFPS(90);

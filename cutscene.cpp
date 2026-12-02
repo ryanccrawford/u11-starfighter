@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "cutscene.hpp"
 #include "render3d.hpp"
 #include "talking_character.hpp"
@@ -19,7 +20,7 @@ Cutscene::~Cutscene() {
 // t400: the tablet build prefers a "<name>_tablet.glb" beside the model (smaller textures), like the hero ship
 static std::string characterModelPath(Assets& assets, const std::string& rel) {
     std::string path = assets.path(rel);
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
     const std::size_t dot = path.rfind(".glb");
     if (dot != std::string::npos) {
         const std::string tablet = path.substr(0, dot) + "_tablet.glb";
@@ -79,7 +80,7 @@ void Cutscene::begin() {
         a.flip = st.b.x < st.a.x;
         if (a.id == "hero") {
             std::string heroPath = assets_->path("models/player_starfighter.glb");
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
             const std::string tabletHero = assets_->path("models/player_starfighter_tablet.glb");
             if (FileExists(tabletHero.c_str())) heroPath = tabletHero;
 #endif

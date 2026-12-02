@@ -1,3 +1,4 @@
+#include "platform.hpp"
 // U11 Starfighter menus and overlays (t231): level select, options, development, the in-level pause
 // menu, LEVEL CLEAR / GAME OVER and the campaign-complete screen, in the t228 title's look (ui_theme).
 // Moved here from game.cpp with the same layout, buttons and flow; what is new is the theme (Oxanium
@@ -7,7 +8,7 @@
 #include "game.hpp"
 #include "config.hpp"
 #include "ui_theme.hpp"
-#if defined(_WIN32)
+#if defined(U11_HQ)
 #include "pc_display.hpp"
 #endif
 #include <algorithm>
@@ -68,7 +69,7 @@ void Game::drawOptions() {
     nav.begin();
     ui::heading("OPTIONS", W / 2, 26 * s, 42 * s, s);
     float bw = 420 * s, bh = 52 * s, bx = W / 2 - bw / 2;
-#if defined(_WIN32)
+#if defined(U11_HQ)
     float y = H * 0.07f;
     const float gap = 50 * s;
 #else
@@ -95,7 +96,7 @@ void Game::drawOptions() {
             writeSave();
         }
     }
-#if defined(_WIN32)
+#if defined(U11_HQ)
     {
         const char* rName = g_reflections >= 2 ? "HIGH" : g_reflections == 1 ? "LOW" : "OFF";
         if (b({bx, nextY(), bw, bh}, TextFormat("REFLECTIONS: %s", rName))) {
@@ -111,7 +112,7 @@ void Game::drawOptions() {
         g_invertPitch = !g_invertPitch; writeSave();
         fprintf(stderr, "INVERT toggled in Options -> %d (saved)\n", g_invertPitch ? 1 : 0);
     }
-#if defined(_WIN32)
+#if defined(U11_HQ)
     {
         const int req = pcDisplayRequestedAA(), eff = pcDisplayEffectiveAA();
         const char* aaLabel = (req <= 0) ? "ANTI-ALIASING: OFF" :

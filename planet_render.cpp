@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "planet_render.hpp"
 #include "raymath.h"
 #include "rlgl.h"
@@ -87,7 +88,7 @@ void main(){
   o = vec4(0.05, 0.02, 0.12, a);
 })";
 
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
 // t423 (PC): ship-silhouette ground shadows. texcoord = atlas uv (the caster's tile); colour r = edge softness
 // (clamped), g = max blur radius in atlas uv / 0.04, a = darkness. One ring of 8 taps (tuner silBlurTaps 1).
 const char* PT_SIL_SHADOW_VS = R"(#version 330
@@ -167,7 +168,7 @@ bool PlanetRenderer::init(const planet::Params& p, int workers) {
     propMat_ = LoadMaterialDefault(); propMat_.shader = propSh_;
     shadowMat_ = LoadMaterialDefault(); shadowMat_.shader = shadowSh_;
     craftShadowMat_ = LoadMaterialDefault(); craftShadowMat_.shader = craftShadowSh_;
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     silShadowSh_ = LoadShaderFromMemory(PT_SIL_SHADOW_VS, PT_SIL_SHADOW_FS);
     if (silShadowSh_.id > 0) {
         setAttribLocs(silShadowSh_);
@@ -197,7 +198,7 @@ void PlanetRenderer::shutdown() {
     texPool_.clear();
     UnloadTexture(detail_);
     UnloadShader(terrainSh_); UnloadShader(propSh_); UnloadShader(shadowSh_); UnloadShader(craftShadowSh_);
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     if (silShadowSh_.id > 0) UnloadShader(silShadowSh_);
     silShadowSh_ = {}; silAtlas_ = {};
 #endif
@@ -386,7 +387,7 @@ void PlanetRenderer::draw(const Matrix& layer, float base, float scroll, float x
 void PlanetRenderer::drawCraftShadows(const Matrix& layer, float base, float scroll, Vector3 toSun, const Camera3D& cam,
                                       const CraftCaster* casters, int count, int quality) {
     if (!inited_ || !casters || count <= 0 || quality < 1 || craftShadowSh_.id == 0) return;
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     if (silAtlas_.id > 0 && silShadowSh_.id > 0) { drawSilShadows(layer, base, scroll, toSun, cam, casters, count, quality); return; }
 #endif
     const Vector3 L = Vector3Normalize(toSun);
@@ -496,7 +497,7 @@ void PlanetRenderer::drawCraftShadows(const Matrix& layer, float base, float scr
     UnloadMesh(mesh);
 }
 
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
 // t423 (PC): the 3423df8 placement (gap to the ground under the craft drives offset, size, blur and darkness) with
 // Ryan's tuned values, drawing each craft's own silhouette instead of an ellipse. Same maths as the shadow tuner.
 void PlanetRenderer::drawSilShadows(const Matrix& layer, float base, float scroll, Vector3 toSun, const Camera3D& cam,

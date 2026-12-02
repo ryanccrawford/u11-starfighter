@@ -1,10 +1,15 @@
+#include "platform.hpp"
 #include "pc_display.hpp"
 
-#if defined(_WIN32)
+#if defined(U11_HQ)
 
 #include "raylib.h"
 #include "rlgl.h"
+#if defined(__ANDROID__)
+#include <GLES3/gl3.h>   // multisampled renderbuffers + glBlitFramebuffer are core in ES 3.0
+#else
 #include "external/glad.h"
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -150,7 +155,12 @@ void pcDisplayApplyTiming() {
     if (gVsync) {
         SetWindowState(FLAG_VSYNC_HINT);
         const int cap = (gFpsLimit <= 0) ? refresh : std::min(gFpsLimit, refresh);
+#if defined(__ANDROID__)
+        // The swap chain already paces to the display; a software limiter on top of it only causes beat-frequency stutter.
+        SetTargetFPS(gFpsLimit > 0 && gFpsLimit < refresh ? gFpsLimit : 0);
+#else
         SetTargetFPS(cap > 0 ? cap : 60);
+#endif
     } else {
         ClearWindowState(FLAG_VSYNC_HINT);
         SetTargetFPS(gFpsLimit);  // 0 = uncapped
@@ -167,8 +177,12 @@ bool pcDisplayVsync() { return gVsync; }
 int  pcDisplayFpsLimit() { return gFpsLimit; }
 
 int pcDisplayMonitorRefresh() {
+#if defined(__ANDROID__)
+    return 120;   // raylib reports no refresh rate on Android; the window asks the compositor for 120 Hz (u11AndroidWindowReady)
+#else
     int hz = GetMonitorRefreshRate(GetCurrentMonitor());
     return hz > 0 ? hz : 60;
+#endif
 }
 
 bool pcDisplayActive() { return gInFrame && gFbo != 0 && gEffAA >= 2; }

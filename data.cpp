@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include <cstdlib>
 #include "data.hpp"
 #include <nlohmann/json.hpp>
@@ -47,7 +48,7 @@ EnemyDef parseEnemy(const json& j, const std::string& id) {
     d.id = j.value("id", id);
     d.presentation.sprite = j.value("sprite", "sprites/blue_racer_pi3_sprites.json");
     d.presentation.model = j.value("model", std::string());
-#ifndef _WIN32
+#ifdef U11_TABLET
     if (d.id == "destroyer" && fs::exists("assets/models/enemy_destroyer_tablet.glb"))
         d.presentation.model = "enemy_destroyer_tablet.glb";
 #endif

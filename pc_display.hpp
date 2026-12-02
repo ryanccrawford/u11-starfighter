@@ -1,9 +1,11 @@
 #pragma once
 
+#include "platform.hpp"
+
 // PC-only display settings: MSAA (multisampled FBO, resolved by blit), VSync, and an FPS cap.
 // Changeable at runtime without restarting. The tablet / ARM64 build does not use this path.
 
-#if defined(_WIN32)
+#if defined(U11_HQ)
 
 void pcDisplayInit();
 void pcDisplayShutdown();

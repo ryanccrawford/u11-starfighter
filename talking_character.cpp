@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "talking_character.hpp"
 #include "raymath.h"
 #include "rlgl.h"

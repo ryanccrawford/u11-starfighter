@@ -1,8 +1,9 @@
+#include "platform.hpp"
 // U11 Starfighter menu / overlay theme (t231). See ui_theme.hpp.
 #include "ui_theme.hpp"
 #include "raymath.h"
 #include "rlgl.h"
-#if defined(_WIN32)
+#if defined(U11_HQ)
 #include "pc_display.hpp"
 #endif
 #include <algorithm>
@@ -93,7 +94,7 @@ void renderSky(int SW, int SH) {
     DrawRectangleGradientV(0, 0, SW, (int)(SH * 0.18f), Fade(BLACK, 0.35f), Fade(BLACK, 0.f));          // gentle vignette
     DrawRectangleGradientV(0, (int)(SH * 0.80f), SW, SH - (int)(SH * 0.80f), Fade(BLACK, 0.f), Fade(BLACK, 0.40f));
     EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayRebind();
 #endif
 }

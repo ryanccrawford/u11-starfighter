@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pixel / Android build of U11 Starfighter. Built without Gradle by tools/build-android.ps1.
+     Assets are not packaged: tools/push-assets-android.ps1 copies them to
+     /sdcard/Android/data/com.ryanccrawford.u11starfighter/files/assets (see ASSETS.md). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.ryanccrawford.u11starfighter"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <uses-feature android:glEsVersion="0x00030002" android:required="true" />
+    <uses-feature android:name="android.hardware.touchscreen.multitouch" android:required="true" />
+
+    <application
+        android:label="U11 Starfighter"
+        android:hasCode="true"
+        android:isGame="true"
+        android:allowBackup="false"
+        android:debuggable="true"
+        android:extractNativeLibs="true"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density|navigation|layoutDirection|colorMode|fontScale|locale|mcc|mnc|touchscreen">
+            <meta-data android:name="android.app.lib_name" android:value="shooter" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "game.hpp"
 #include "ui_theme.hpp"
 #include "hit_feedback.hpp"
@@ -6,7 +7,7 @@
 #include "bulkhead.hpp"
 #include "profile.hpp"
 #include "rlgl.h"
-#if defined(_WIN32)
+#if defined(U11_HQ)
 #include "pc_display.hpp"
 #endif
 #include <algorithm>
@@ -20,7 +21,7 @@
 #include <cerrno>
 #include <fstream>
 #include <vector>
-#if defined(__linux__)
+#if defined(U11_EVDEV)
 #include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
@@ -135,7 +136,7 @@ Color pickupVisualColor(const Pickup& p) {
 
 bool tapped() { return IsMouseButtonPressed(MOUSE_BUTTON_LEFT); }
 
-#if defined(__linux__)
+#if defined(U11_EVDEV)
 struct RawTouchPoint { int id = -1; Vector2 position{}; };
 
 class EvdevTouchReader {
@@ -346,7 +347,7 @@ Game::Game() {
     vfx.init("assets");
     audio.init();
     fprintf(stderr, "AUDIO %s\n", audio.ok() ? "ready" : "unavailable");
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayInit();
 #endif
     loadSave();
@@ -355,7 +356,7 @@ Game::Game() {
 }
 
 Game::~Game() {
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayShutdown();
 #endif
     g_moonLevel.reset();
@@ -408,7 +409,7 @@ void Game::loadSave() {
     int inv = 0;
     if (f) f >> inv;        // optional (t260): Options > UP/DOWN inverted
     g_invertPitch = inv != 0;
-#if defined(_WIN32)
+#if defined(U11_HQ)
     int aa = 4, vs = 1, cap = 144;
     if (f) f >> aa;         // optional: requested MSAA samples (0/2/4/8/16)
     if (f) f >> vs;         // optional: VSync on/off
@@ -438,7 +439,7 @@ void Game::writeSave() const {
     std::ofstream f(savePath);
     f << unlocked << ' ' << savedStep << ' ' << highScore << ' ' << volume << ' ' << (showFps ? 1 : 0) << ' ' << gfxMode << ' ' << (autoFire ? 1 : 0)
       << ' ' << ownedWeapons << ' ' << weapons.primary << ' ' << (g_invertPitch ? 1 : 0);
-#if defined(_WIN32)
+#if defined(U11_HQ)
     f << ' ' << pcDisplayRequestedAA() << ' ' << (pcDisplayVsync() ? 1 : 0) << ' ' << pcDisplayFpsLimit();
 #endif
     f << ' ' << g_groundShadows << ' ' << g_reflections << '\n';   // t260 invert; #43 aa/vsync/cap; shadows; reflections
@@ -842,7 +843,7 @@ void Game::updateCombatInput() {
     const Vector2 swc = switchButtonPos(); const float swr = r * 0.72f;
     int touches = 0;
     int freeTouch = -1, stableMovement = -1;
-#if defined(__linux__)
+#if defined(U11_EVDEV)
     static EvdevTouchReader evdevTouches;
     std::vector<RawTouchPoint> rawPoints, actionPoints;
     if (evdevTouches.poll(GetFrameTime())) {
@@ -904,7 +905,7 @@ void Game::updateCombatInput() {
             }
         }
 #endif
-#if !defined(__linux__)
+#if !defined(U11_EVDEV)
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)
     ) {
         const Vector2 p = GetMousePosition();
@@ -962,7 +963,7 @@ void Game::updateCombatInput() {
             logT = 0;
             fprintf(stderr, "TOUCH n=%d moveId=%d moveIndex=%d fire=%d secondary=%d", touches,
                     movementTouchId, combatInput.movementTouch, combatInput.primaryHeld, secondaryHeld);
-#if defined(__linux__)
+#if defined(U11_EVDEV)
             for (const RawTouchPoint& point : rawPoints)
                 fprintf(stderr, " [id=%d x=%.0f y=%.0f]", point.id, point.position.x, point.position.y);
 #endif
@@ -2344,7 +2345,7 @@ void Game::drawWorld() const {
     if (shake > 0) cam.offset = {frand(-1, 1) * shake * kShakePixels * s * k, frand(-1, 1) * shake * kShakePixels * s * k};
 
     if (appr.on && appr.liftoff && r3d.ok()) r3d.renderVolFog(approachScene(), appr.fog);   // own render targets: before the frame
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     {   // t423 (PC): ground shadows are the crafts' own silhouettes. Casters (model + attitude, as drawn below) and the
         // silhouette atlas (its own render target) are done here, before the frame's 2D / scissor pass.
         r3d.setGroundShadowQuality(g_groundShadows);
@@ -2385,7 +2386,7 @@ void Game::drawWorld() const {
         static std::vector<Background::Bg3D> b3; bg.collect3d(b3);
         if (appr.on && !appr.terrain)  // level 6: the terrain is only there once we are through the clouds
             b3.erase(std::remove_if(b3.begin(), b3.end(), [](const Background::Bg3D& x) { return x.terrain; }), b3.end());
-#if defined(__aarch64__)   // tablet: ellipse shadows, unchanged (PC: casters + silhouettes before the frame, t423)
+#if defined(U11_TABLET)   // tablet: ellipse shadows, unchanged (PC: casters + silhouettes before the frame, t423)
         r3d.setGroundShadowQuality(g_groundShadows);
         r3d.clearGroundShadowCasters();
         if (g_groundShadows > 0 && !b3.empty()) {
@@ -2820,7 +2821,7 @@ void Game::draw() {
     prof::mark(prof::Clear);
     r3d.setReflectionQuality(g_reflections);
     BeginDrawing();
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayBeginFrame();
 #endif
     switch (state) {
@@ -2847,7 +2848,7 @@ void Game::draw() {
             if (scaled) {
                 rlLoadIdentity();
                 EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
                 pcDisplayRebind();
 #endif
                 ClearBackground(BLACK);  // full clear = no tile preload on the screen pass
@@ -2950,7 +2951,7 @@ void Game::draw() {
         }
     }
     if (g_moonLevel) g_moonLevel->endOfFrame();   // t252: trench capture hooks
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayEndFrame();
 #endif
     prof::mark(prof::Present);

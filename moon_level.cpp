@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "moon_level.hpp"
 #include "camera_system.hpp"
 #include "raymath.h"
@@ -654,7 +655,7 @@ void MoonLevel::init(const View& view) {
 
     // Ryan's moon model (its own materials stay untouched; we draw its meshes with moonMat_)
     const char* moonPath = "assets/moon/moon.glb";
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
     if (FileExists("assets/moon/moon_tablet.glb"))
         moonPath = "assets/moon/moon_tablet.glb";
 #endif

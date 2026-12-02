@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "vfx.hpp"
 #include "entities.hpp"
 #include "config.hpp"

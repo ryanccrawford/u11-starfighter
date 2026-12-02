@@ -1,3 +1,7 @@
+#include "platform.hpp"
+#if defined(__ANDROID__)
+#include <GLES3/gl3.h>
+#else
 #ifdef _WIN32
 // raylib owns the Win32 headers. These two declarations are all gl.h needs
 // for the few raw texture-copy calls below, without importing Win32 symbols
@@ -6,6 +10,7 @@
 #define WINGDIAPI __declspec(dllimport)
 #endif
 #include <GL/gl.h>
+#endif
 #include "render3d.hpp"
 #include "camera_system.hpp"
 #include "corridor.hpp"
@@ -31,7 +36,7 @@ void BulkheadPillarVisual::updateDistance(float signedDistance, float fadeDistan
 }
 #include "raymath.h"
 #include "rlgl.h"
-#if defined(_WIN32)
+#if defined(U11_HQ)
 #include "pc_display.hpp"
 #endif
 #include <cmath>
@@ -798,7 +803,7 @@ void Render3D::ensureSceneRt() {
     // Make sure we are not left drawing into the new RT (title/menus must hit the backbuffer).
     rlDrawRenderBatchActive();
     rlDisableFramebuffer();
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayRebind();
 #endif
     SetTextureFilter(scene_.texture, TEXTURE_FILTER_BILINEAR);
@@ -815,7 +820,7 @@ void Render3D::init(const char* root) {
     root_ = r;
     auto path = [&](const char* rel) { return r + "/" + rel; };
     const std::string playerModelRel =
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
         FileExists(path("models/player_starfighter_tablet.glb").c_str()) ? "models/player_starfighter_tablet.glb" :
 #endif
         "models/player_starfighter.glb";
@@ -972,7 +977,7 @@ void Render3D::init(const char* root) {
     for (int i : {2, 9}) {
         if (i < player_.materialCount) player_.materials[i].shader = playerGlassSh_;
     }
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     initPlayerEnvLook(L);   // PC only; the tablet keeps the original look untouched
 #endif
     shield_ = LoadModelFromMesh(GenMeshSphere(1.f, 32, 24));
@@ -1160,7 +1165,7 @@ void Render3D::init(const char* root) {
             DrawTexturePro(noiseTex_, {0, 0, (float)noiseTex_.width, (float)noiseTex_.height}, {0, 0, 2048, 1024}, {0, 0}, 0.f, WHITE);
             EndShaderMode();
             EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
         pcDisplayRebind();
 #endif
             nebTex_ = neb.texture;
@@ -1479,7 +1484,7 @@ void Render3D::drawApproachScenery(const ApproachScene& a, ApproachOut& out) {
     out = {};
     if (!ok_) return;
     const char* titlePlanet = "title_exoplanet_surface_4k.glb";
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
     if (a.titleScene && FileExists((root_ + "/models/title_exoplanet.glb").c_str()))
         titlePlanet = "title_exoplanet.glb";
 #endif
@@ -1994,7 +1999,7 @@ void Render3D::renderVolFog(const ApproachScene& a, const VolFog& v) {
         EndShaderMode();
         EndBlendMode();
         EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
         pcDisplayRebind();
 #endif
     }
@@ -2279,7 +2284,7 @@ void Render3D::drawPlayerModel(Color tint, const Vector3& eye) {
 }
 
 bool Render3D::playerEnvMaterial(int mat) const {
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
     (void)mat;
     return false;   // the tablet keeps the original look untouched
 #else
@@ -2654,7 +2659,7 @@ void Render3D::endFrame() {
         const Texture2D& st = scene_.texture;
         const int W = GetScreenWidth(), H = GetScreenHeight();
         bool any = false;
-#if defined(_WIN32)
+#if defined(U11_HQ)
         if (pcDisplayActive() && st.id > 0) {
             rlDrawRenderBatchActive();
             pcDisplayResolveToTexture(st.id, 0, 0, W, H);
@@ -2683,7 +2688,7 @@ void Render3D::endFrame() {
         }
     } else if (heat_ && inSceneRt_) {
         EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
         pcDisplayRebind();
 #endif
         inSceneRt_ = false;
@@ -2768,7 +2773,7 @@ void Render3D::drawHeatAndFlames() {
         const Texture2D& st = scene_.texture;
         const int W = GetScreenWidth(), H = GetScreenHeight();
         bool any = false;
-#if defined(_WIN32)
+#if defined(U11_HQ)
         if (pcDisplayActive() && st.id > 0) {
             rlDrawRenderBatchActive();
             pcDisplayResolveToTexture(st.id, 0, 0, W, H);
@@ -3118,7 +3123,7 @@ Render3D::BgModel& Render3D::bgModel(const std::string& name) {
             if (j.at("type").get<std::string>() == "chunk_terrain") {
                 // Level 6: seamless chunked ground (planet_terrain.cpp). Density / LOD knobs come from the
                 // descriptor (an "Arm" suffix overrides on the tablet build) and PLANET_* env vars.
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
                 const char* sfx = "Arm";
 #else
                 const char* sfx = "";
@@ -3891,7 +3896,7 @@ void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth) {
 }
 
 void Render3D::addGroundShadowCaster(Vector2 local, float sizePx, float depth, bool player, int model, float pitch, float roll) {
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     if (!ok_ || groundShadowQuality_ <= 0) return;
     if (player && hidePlayer_) return;
     if (!framed_) return;   // the camera / view come from the previous beginFrame: none yet on the first frame
@@ -3982,7 +3987,7 @@ Vector2 Render3D::groundLocal(float gx, float gy, float groundZ) const {
 
 Mesh Render3D::buildSilhouetteMesh(const Model& m) {
     Mesh out{};
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     std::vector<float> v;
     for (int i = 0; i < m.meshCount; i++) {
         const Mesh& s = m.meshes[i];
@@ -4014,7 +4019,7 @@ const Mesh& Render3D::silMeshFor(const Model* m) {
 }
 
 void Render3D::renderShadowAtlas() {
-#if !defined(__aarch64__)
+#if !defined(U11_TABLET)
     if (planet_) planet_->setSilhouetteAtlas({});
     if (!ok_ || groundShadowQuality_ <= 0 || !planet_) return;
     if (!silTried_) {
@@ -4104,7 +4109,7 @@ out vec4 o; void main(){ o = vec4(1.0); })";
     }
     rlDisableScissorTest();
     EndTextureMode();
-#if defined(_WIN32)
+#if defined(U11_HQ)
     pcDisplayRebind();
 #endif
     if (inSceneRt_) { rlEnableFramebuffer(scene_.id); rlViewport(0, 0, scene_.texture.width, scene_.texture.height); }

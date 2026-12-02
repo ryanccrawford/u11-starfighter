@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include <cstdlib>
 #include <cmath>
 #include "player.hpp"
@@ -26,7 +27,7 @@ int shipRow(Mode mode, Vector2 vel, float facing, float th) {
 Vector2 g_autopilotHold{-1.f, -1.f};   // t251 (player.hpp)
 Vector2 g_flightStick{0.f, 0.f};       // t260 (player.hpp)
 bool g_invertPitch = false;            // t260 (player.hpp)
-#if defined(__aarch64__)
+#if defined(U11_TABLET)
 int g_groundShadows = 0;               // tablet: off (keep >= 30 FPS)
 int g_reflections = 0;                 // tablet: original look (not verified on device)
 #else
