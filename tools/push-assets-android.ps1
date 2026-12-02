@@ -42,8 +42,13 @@ if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 $mb = [math]::Round(((Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB)
 Write-Host "Pushing $mb MB from $AssetsDir to $dest/assets"
 
-& $adb @adbArgs shell "mkdir -p $dest" | Out-Null
-& $adb @adbArgs shell "rm -rf $dest/assets" | Out-Null
-& $adb @adbArgs push $stage "$dest/assets"
-if ($LASTEXITCODE -ne 0) { throw 'adb push failed.' }
-Write-Host 'Assets pushed. Start the game; if it was already open it picks them up on its own.'
+$pkgName = 'com.ryanccrawford.u11starfighter'
+$tmp = '/data/local/tmp/u11assets'
+& $adb @adbArgs shell "rm -rf $tmp; mkdir -p $tmp; chmod 777 $tmp" | Out-Null
+& $adb @adbArgs push "$stage\." "$tmp/" 2>&1 | Select-Object -Last 1
+# Shell-owned files under Android/data can be unreadable by the app (EACCES on recent Pixels),
+# so copy into the app's private files dir with run-as (needs the debuggable build).
+& $adb @adbArgs shell "chmod -R a+rX $tmp; run-as $pkgName sh -c 'rm -rf files/assets; mkdir -p files; cp -r $tmp files/assets'; rm -rf $tmp" | Out-Null
+$check = & $adb @adbArgs shell "run-as $pkgName ls files/assets/campaign.json"
+if ("$check" -notmatch 'campaign.json') { throw 'Asset copy into app storage failed (is the debuggable APK installed?).' }
+Write-Host 'Assets pushed. Restart the game (force-stop first if it is open).'

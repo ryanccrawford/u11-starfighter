@@ -348,18 +348,18 @@ void main(){ vec3 n = normalize(nrm); vec3 L = sun;
 const char* TITLE_PLANET_VS = R"(#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec3 vertexNormal; in vec4 vertexTangent;
 uniform mat4 mvp; uniform mat4 matNormal;
-out vec2 uv; out vec3 nrm; out vec3 tan; out float tanSign; out vec3 mp;
+out vec2 uv; out vec3 nrm; out vec3 tng; out float tanSign; out vec3 mp;
 void main(){ uv=vertexTexCoord; mp=vertexPosition;
   float fl=dot(vertexNormal,vertexPosition)<0.0?-1.0:1.0;   // t228: the 4k glb's normals point inward; light the outside
-  mat3 nm=mat3(matNormal); nrm=normalize(nm*vertexNormal)*fl; tan=normalize(nm*vertexTangent.xyz); tanSign=vertexTangent.w*fl;
+  mat3 nm=mat3(matNormal); nrm=normalize(nm*vertexNormal)*fl; tng=normalize(nm*vertexTangent.xyz); tanSign=vertexTangent.w*fl;
   gl_Position=mvp*vec4(vertexPosition,1.0); })";
 const char* TITLE_PLANET_FS = R"(#version 330
-in vec2 uv; in vec3 nrm; in vec3 tan; in float tanSign; in vec3 mp;
+in vec2 uv; in vec3 nrm; in vec3 tng; in float tanSign; in vec3 mp;
 uniform sampler2D texture0; uniform sampler2D texture2; uniform vec4 colDiffuse;
 uniform vec3 eye, sun; uniform float roughnessFactor=1.0, normalScale=1.0;
 out vec4 o;
 void main(){
-  vec3 N=normalize(nrm), T=normalize(tan-dot(tan,N)*N), B=normalize(cross(N,T))*tanSign;
+  vec3 N=normalize(nrm), T=normalize(tng-dot(tng,N)*N), B=normalize(cross(N,T))*tanSign;
   vec3 tn=texture(texture2,uv).xyz*2.0-1.0; tn.xy*=normalScale;
   N=normalize(mat3(T,B,N)*tn);
   vec3 L=normalize(sun), V=normalize(eye), H=normalize(L+V);

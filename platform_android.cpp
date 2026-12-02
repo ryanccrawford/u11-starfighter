@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -221,6 +222,14 @@ void u11AndroidInit() {
     android_app* app = GetAndroidApp();
     if (!app || !app->activity) return;
     const char* ext = app->activity->externalDataPath;
+    const char* internal = app->activity->internalDataPath;
+    if (internal && *internal) {
+        // Shell-pushed files under Android/data can be unreadable by the app on some devices (EACCES);
+        // the push script also stages a copy in private internal storage via run-as, which always works.
+        const std::string probe = std::string(internal) + "/assets/campaign.json";
+        struct stat st;
+        if (stat(probe.c_str(), &st) == 0) ext = internal;
+    }
     if (ext && *ext) {
         gFilesDir = ext;
         if (chdir(ext) != 0) __android_log_print(ANDROID_LOG_ERROR, "u11", "chdir(%s) failed", ext);
@@ -241,7 +250,16 @@ void u11AndroidWindowReady() {
 bool u11AndroidAssetsPresent() {
     struct stat st;
     // A real binary asset, not just the small tracked json (a half-pushed folder must not count as present).
-    return stat("assets/models/player_starfighter.glb", &st) == 0 && stat("assets/campaign.json", &st) == 0;
+    const bool glb = stat("assets/models/player_starfighter.glb", &st) == 0;
+    const int e1 = errno;
+    const bool json = stat("assets/campaign.json", &st) == 0;
+    if (!(glb && json)) {
+        char cwd[512] = {0};
+        if (!getcwd(cwd, sizeof(cwd) - 1)) cwd[0] = 0;
+        __android_log_print(ANDROID_LOG_ERROR, "u11", "assets missing: glb=%d json=%d errno=%d (%s) cwd=%s",
+                            (int)glb, (int)json, e1, strerror(e1), cwd);
+    }
+    return glb && json;
 }
 
 const char* u11AndroidFilesDir() { return gFilesDir.c_str(); }
