@@ -671,9 +671,9 @@ Camera3D TalkingCharacter::camera() const {
     // her head and a little to her right (t415: mirrored, she turns toward screen-right), so she is seen at a slight angle while her eyes find the lens.
     Camera3D c{};
     c.position = {-0.36f, 1.91f, 1.50f};
-    c.target = {0.f, 1.675f, 0.03f};
+    c.target = {0.f, 1.705f, 0.03f};
     c.up = {0, 1, 0};
-    c.fovy = 19.24f;   // t415: face 20% larger: tan(fovy/2) = tan(11.5 deg) / 1.2
+    c.fovy = 25.5f;   // v4: pulled back so the flight helmet (crown ~1.94 m) fits; was 19.24 (t415: face 20% larger) with target y 1.675 for the bare head
     c.projection = CAMERA_PERSPECTIVE;
     return c;
 }
