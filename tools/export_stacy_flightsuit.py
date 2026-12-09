@@ -14,6 +14,7 @@ import bpy, bmesh, os, sys, argparse, math
 from mathutils import Vector, Matrix
 ap = argparse.ArgumentParser(); ap.add_argument("--work", required=True); ap.add_argument("--ref", required=True); ap.add_argument("--out", required=True)
 ap.add_argument("--visor", default="open", choices=["open", "closed"])
+ap.add_argument("--no-tablet", action="store_true", help="skip the <out>_tablet.glb (1024 px texture) export")
 a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 W = os.path.abspath(a.work); REF = os.path.abspath(a.ref); OUT = os.path.abspath(a.out)
 assert os.path.abspath(bpy.data.filepath).startswith(W + os.sep), "open a copy inside --work, never the original file"
@@ -136,8 +137,39 @@ keep_only(corn, True); keep_only(eye, False)
 cm = bpy.data.materials.new("Character.cornea"); cm.use_nodes = True; corn.data.materials.clear(); corn.data.materials.append(cm)
 for ma in bpy.data.materials:
     if ma.use_nodes:
+        if ma.name == 'Character.green_tomato_rei_ayanami': continue   # v5: keep the suit normal map so the _no00 normal is embedded
         for n in list(ma.node_tree.nodes):
             if n.type == 'NORMAL_MAP': ma.node_tree.nodes.remove(n)
+# 5c) v5: option B hair + suit. The B ready file has no "Hide under helmet" hair mask, so the full hair cards export; make sure the
+# scalp cap is exported too, and drop its unused duplicate datablocks (.001) so the GLB names stay clean. The suit's normal map sits
+# behind a Bump node, which the glTF exporter does not follow: connect the Normal Map node straight to Principled.
+cap = bpy.data.objects.get("Character.hair_cap")
+print("HAIRCAP", "present" if cap else "MISSING", "hide_render", cap.hide_render if cap else None)
+for dup, base in (("hair_cap_blonde.001", "hair_cap_blonde"), ("hair_cap_streaks.png.001", "hair_cap_streaks.png")):
+    coll = bpy.data.materials if dup.startswith("hair_cap_b") else bpy.data.images
+    d = coll.get(dup)
+    if d:
+        b = coll.get(base)
+        if b and b.users == 0: coll.remove(b)
+        elif b: b.name = base + "_unused"
+        d.name = base; print("RENAME", dup, "->", d.name)
+sm = bpy.data.materials.get('Character.green_tomato_rei_ayanami')
+if sm and sm.use_nodes:
+    p = next((n for n in sm.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    nm = next((n for n in sm.node_tree.nodes if n.type == 'NORMAL_MAP'), None)
+    if p and nm and p.inputs['Normal'].links and p.inputs['Normal'].links[0].from_node != nm:
+        sm.node_tree.links.new(nm.outputs['Normal'], p.inputs['Normal']); print("SUIT_NORMAL direct")
+    for s in ('Base Color', 'Metallic', 'Roughness'):
+        l = p.inputs[s].links[0] if p and p.inputs[s].links else None
+        src = l.from_node
+        while src and src.type not in ('TEX_IMAGE',) and src.inputs and src.inputs[0].links: src = src.inputs[0].links[0].from_node
+        print("SUIT_TEX", s, src.image.name if src and src.type == 'TEX_IMAGE' and src.image else None)
+    print("SUIT_TEX Normal", nm.inputs['Color'].links[0].from_node.image.name if nm and nm.inputs['Color'].links else None)
+# 5d) v5: the B ready file carries spare actions (Character.rigAction = the 588-frame landing animation, U11_Ship_RootAction) that
+# export_animation_mode=ACTIONS would ship in the GLB; keep only Idle, which the game plays.
+for ac in list(bpy.data.actions):
+    if ac != idle:
+        print("DROPACTION", ac.name); ac.use_fake_user = False; bpy.data.actions.remove(ac)
 TRIS = 0
 for o in bpy.data.objects:
     if o.type == 'MESH':
@@ -157,8 +189,11 @@ kw = dict(filepath=OUT, export_format='GLB', use_selection=True, export_apply=Fa
           export_morph_animation=False, export_anim_slide_to_zero=True, export_def_bones=False, export_extras=False)
 kw = {k: v for k, v in kw.items() if k in props}
 print("EXPORT", bpy.ops.export_scene.gltf(**kw), os.path.getsize(OUT))
-for im in bpy.data.images:
-    if im.size[0] > 1024 or im.size[1] > 1024:
-        f = 1024.0 / max(im.size[0], im.size[1]); im.scale(int(im.size[0] * f), int(im.size[1] * f)); im.pack()
-kw['filepath'] = os.path.splitext(OUT)[0] + "_tablet.glb"
-print("EXPORT_TABLET", bpy.ops.export_scene.gltf(**kw), os.path.getsize(kw['filepath']))
+if a.no_tablet:
+    print('TABLET skipped (--no-tablet)')
+else:
+    for im in bpy.data.images:
+        if im.size[0] > 1024 or im.size[1] > 1024:
+            f = 1024.0 / max(im.size[0], im.size[1]); im.scale(int(im.size[0] * f), int(im.size[1] * f)); im.pack()
+    kw['filepath'] = os.path.splitext(OUT)[0] + "_tablet.glb"
+    print("EXPORT_TABLET", bpy.ops.export_scene.gltf(**kw), os.path.getsize(kw['filepath']))
