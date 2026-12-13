@@ -19,6 +19,44 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# Jolt Physics (character controller / collision for Stacy onboard gameplay).
+# Keep OVERRIDE_CXX_FLAGS and INTERPROCEDURAL_OPTIMIZATION off so Jolt does not
+# rewrite this project's compiler flags or force whole-program LTO.
+set(DOUBLE_PRECISION OFF CACHE BOOL "" FORCE)
+set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
+set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    JoltPhysics
+    GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG v5.7.0
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR Build
+)
+FetchContent_MakeAvailable(JoltPhysics)
+
+# ozz-animation (skeletal playback / blending). Disable tools/samples/tests and
+# use the DLL MSVC runtime so it matches shooter/raylib (/MD).
+set(ozz_build_tools OFF CACHE BOOL "" FORCE)
+set(ozz_build_fbx OFF CACHE BOOL "" FORCE)
+set(ozz_build_gltf OFF CACHE BOOL "" FORCE)
+set(ozz_build_data OFF CACHE BOOL "" FORCE)
+set(ozz_build_samples OFF CACHE BOOL "" FORCE)
+set(ozz_build_howtos OFF CACHE BOOL "" FORCE)
+set(ozz_build_tests OFF CACHE BOOL "" FORCE)
+set(ozz_build_msvc_rt_dll ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    ozz-animation
+    GIT_REPOSITORY https://github.com/guillaumeblanc/ozz-animation.git
+    GIT_TAG 0.16.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(ozz-animation)
+
 set(SHOOTER_SOURCES
     main.cpp
     game.cpp
@@ -53,7 +91,16 @@ set(SHOOTER_SOURCES
 add_executable(shooter ${SHOOTER_SOURCES})
 target_compile_features(shooter PRIVATE cxx_std_17)
 target_compile_options(shooter PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/W4 /O2>)
-target_link_libraries(shooter PRIVATE raylib nlohmann_json::nlohmann_json)
+target_link_libraries(shooter PRIVATE raylib nlohmann_json::nlohmann_json Jolt ozz_animation)
+
+# PC-only link+run proof for Jolt + ozz (not shipped as gameplay).
+add_executable(jolt_ozz_smoke tools/jolt_ozz_smoke.cpp)
+target_compile_features(jolt_ozz_smoke PRIVATE cxx_std_17)
+target_include_directories(jolt_ozz_smoke PRIVATE ${JoltPhysics_SOURCE_DIR}/..)
+target_link_libraries(jolt_ozz_smoke PRIVATE Jolt ozz_animation ozz_animation_offline)
+if (MSVC)
+    target_compile_options(jolt_ozz_smoke PRIVATE /W4)
+endif()
 
 # The executable must be runnable directly from its output directory.
 add_custom_command(TARGET shooter POST_BUILD
