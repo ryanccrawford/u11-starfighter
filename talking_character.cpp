@@ -72,20 +72,33 @@ void main() {
         return;
     }
     if (kd >= 2 && kd <= 3 && dot(N, V) < 0.0) N = -N;   // two-sided cards / fabric
-    float wrap = kd == 0 ? 0.6 : (kd == 2 ? 0.6 : 0.3);   // t411: softer terminator (half-Lambert-like)
-    float shin = kd == 1 ? 120.0 : (kd == 0 ? 10.0 : (kd == 2 ? 32.0 : (kd == 4 ? 28.0 : 10.0)));   // t411: broader, rougher highlights
-    float spec = kd == 1 ? 1.0 : (kd == 0 ? 0.045 : (kd == 2 ? 0.10 : (kd == 4 ? 0.14 : 0.03)));
-    vec3 c = ambient * alb;
+    // Skin close-up: wide wrap + fake SSS into the shadow, dual-lobe specular (soft sheen + tight oily).
+    float wrap = kd == 0 ? 0.85 : (kd == 2 ? 0.6 : 0.3);
+    float shin = kd == 1 ? 120.0 : (kd == 0 ? 18.0 : (kd == 2 ? 32.0 : (kd == 4 ? 28.0 : 10.0)));
+    float shinTight = kd == 0 ? 96.0 : shin;
+    float spec = kd == 1 ? 1.0 : (kd == 0 ? 0.07 : (kd == 2 ? 0.10 : (kd == 4 ? 0.14 : 0.03)));
+    float specTight = kd == 0 ? 0.12 : 0.0;
+    vec3 albS = alb;
+    if (kd == 0) albS = mix(alb, alb * vec3(1.08, 0.92, 0.88), 0.22);   // slight living warmth in skin albedo
+    vec3 c = ambient * albS;
     float dk = wrapDiff(N, keyDir, wrap);
-    c += alb * keyCol * dk;
-    c += keyCol * spec * pow(max(dot(N, normalize(keyDir + V)), 0.0), shin) * step(0.0, dot(N, keyDir));
-    c += alb * fillCol * wrapDiff(N, fillDir, wrap);
+    c += albS * keyCol * dk;
+    if (kd == 0) {
+        float sss = pow(1.0 - abs(dot(N, keyDir)), 2.0) * 0.55;
+        c += albS * vec3(0.55, 0.14, 0.08) * keyCol * sss;   // subsurface scatter into the terminator
+        c += albS * vec3(0.25, 0.08, 0.05) * fillCol * wrapDiff(N, fillDir, 1.1) * 0.35;
+    }
+    vec3 Hkey = normalize(keyDir + V);
+    c += keyCol * spec * pow(max(dot(N, Hkey), 0.0), shin) * step(0.0, dot(N, keyDir));
+    if (kd == 0) c += keyCol * specTight * pow(max(dot(N, Hkey), 0.0), shinTight) * step(0.0, dot(N, keyDir));
+    c += albS * fillCol * wrapDiff(N, fillDir, wrap);
     c += fillCol * spec * 0.35 * pow(max(dot(N, normalize(fillDir + V)), 0.0), shin);
     float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
     vec3 rim = rimCol * fres * max(dot(N, rimDir) + 0.35, 0.0);
     if (kd == 2) rim *= 0.35 * mix(vec3(1.0), alb * 2.5, 0.7);   // hair: soft golden edge, not a white sheet
-    c += rim * (kd == 1 ? 0.1 : (kd == 4 ? 0.0 : 0.6));   // t411: subtler rim
-    if (kd == 0) c += alb * vec3(0.20, 0.05, 0.02) * keyCol * max(0.0, 0.5 - abs(dot(N, keyDir)));   // warm terminator (skin)
+    if (kd == 0) rim *= 0.55 * mix(vec3(1.0), vec3(1.15, 0.85, 0.75), 0.4);
+    c += rim * (kd == 1 ? 0.1 : (kd == 4 ? 0.0 : 0.6));
+    if (kd == 0) c += albS * vec3(0.28, 0.06, 0.03) * keyCol * max(0.0, 0.55 - abs(dot(N, keyDir)));
     c *= occl;
     c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
     finalColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
@@ -215,11 +228,38 @@ bool TalkingCharacter::load(const std::string& glb, const std::string& visemes, 
         if (voiceLoaded_) voice_.looping = false;
     }
     lineLen_ = std::max(trackLen_, voiceLoaded_ ? GetMusicTimeLength(voice_) : 0.f);
+    headBone_ = findBone("mixamorig:Head");
+    if (headBone_ < 0) headBone_ = findBone("head");
+    // Sibling strand file: path/to/stacy.glb → path/to/stacy_hair_strands.bin (or same stem _strands.bin)
+    {
+        std::string strandPath = glb;
+        const auto slash = strandPath.find_last_of("/\\");
+        const auto dot = strandPath.find_last_of('.');
+        std::string dir = slash == std::string::npos ? std::string() : strandPath.substr(0, slash + 1);
+        std::string stem = strandPath.substr(slash == std::string::npos ? 0 : slash + 1,
+                                             (dot == std::string::npos || dot < slash) ? std::string::npos : dot - (slash + 1));
+        const std::string cand1 = dir + "stacy_hair_strands.bin";
+        const std::string cand2 = dir + stem + "_strands.bin";
+        if (FileExists(cand1.c_str())) strands_.load(cand1);
+        else if (FileExists(cand2.c_str())) strands_.load(cand2);
+        else fprintf(stderr, "TALK no strand file beside %s (looked for stacy_hair_strands.bin)\n", glb.c_str());
+    }
+    // Strand hair replaces hair cards only (keep eyebrows / eyelashes as Card).
+    if (strands_.loaded()) {
+        for (int m = 0; m < model_.meshCount && m < (int)kind_.size(); m++)
+            if (kind_[m] == HairCard) visible_[m] = 0;
+    }
     loaded_ = true;
     start(idleLead_);
-    fprintf(stderr, "TALK loaded %s meshes=%d bones=%d idle=%d morphMeshes=%d keys=%d line=%.2fs voice=%d\n", glb.c_str(), model_.meshCount,
-            model_.boneCount, idle_, (int)morphs_.size(), (int)keys_.size(), lineLen_, voiceLoaded_ ? 1 : 0);
+    fprintf(stderr, "TALK loaded %s meshes=%d bones=%d idle=%d morphMeshes=%d keys=%d line=%.2fs voice=%d strands=%d\n", glb.c_str(), model_.meshCount,
+            model_.boneCount, idle_, (int)morphs_.size(), (int)keys_.size(), lineLen_, voiceLoaded_ ? 1 : 0, strands_.loaded() ? 1 : 0);
     return true;
+}
+
+int TalkingCharacter::findBone(const char* name) const {
+    for (int b = 0; b < model_.boneCount; b++)
+        if (std::strcmp(model_.bones[b].name, name) == 0) return b;
+    return -1;
 }
 
 bool TalkingCharacter::loadMorphs(const std::string& path) {
@@ -253,8 +293,12 @@ bool TalkingCharacter::loadMorphs(const std::string& path) {
             std::string lo = mat;
             std::transform(lo.begin(), lo.end(), lo.begin(), [](unsigned char c) { return (char)std::tolower(c); });
             int kind = Skin;
-            if (lo.find("cornea") != std::string::npos) kind = Cornea;
-            else if (lo.find("eyebrow") != std::string::npos || lo.find("eyelash") != std::string::npos || lo.find("hair") != std::string::npos) kind = Card;
+            if (lo.find("cornea") != std::string::npos) {
+                kind = Cornea;
+                // glTF cornea is opaque / additive-wrong — hide. Iris is Character.high-poly (seated in Blender).
+                visible_[m] = 0;
+            } else if (lo.find("eyebrow") != std::string::npos || lo.find("eyelash") != std::string::npos) kind = Card;
+            else if (lo.find("hair") != std::string::npos) kind = HairCard;  // replaced by strands when STHS bin loads
             else if (lo.find("high-poly") != std::string::npos || lo.find("eye") != std::string::npos) kind = Eye;
             else if (lo.find("teeth") != std::string::npos) { kind = Teeth; occl_[m] = 0.78f; }
             else if (lo.find("tongue") != std::string::npos) { kind = Mouth; occl_[m] = 0.26f; }
@@ -384,7 +428,8 @@ void TalkingCharacter::unload() {
     if (shader_.id > 0) UnloadShader(shader_);
     shader_ = {};
     morphs_.clear(); keys_.clear(); pose_.clear(); kind_.clear(); occl_.clear(); visible_.clear();
-    eyeL_ = eyeR_ = -1;
+    eyeL_ = eyeR_ = headBone_ = -1;
+    strands_.unload();
     std::fill(std::begin(applied_), std::end(applied_), 0.f);
     loaded_ = false;
 }
@@ -432,8 +477,21 @@ void TalkingCharacter::update(float dt) {
     if (prevClock < 0 && voiceClock_ >= 0) fprintf(stderr, "TALK line start (voice=%d)\n", voicePlaying_ ? 1 : 0);
     if (prevClock < lineLen_ && voiceClock_ >= lineLen_) fprintf(stderr, "TALK line end %.2fs\n", lineLen_);
     poseIdle();
-    animateFace(dt, voiceClock_);
-    aimEyes(); skin();
+    // Bind-lock while strands are bind-space: face/nod/morphs would slide the scalp under the hair.
+    if (!strands_.loaded()) {
+        animateFace(dt, voiceClock_);
+        aimEyes();
+    }
+    skin();
+    if (strands_.loaded() && headBone_ >= 0) {
+        strands_.setHead(model_.bindPose[headBone_], pose_[headBone_]);
+        strands_.simulate(dt);   // compute dispatch lives here (outside BeginDrawing)
+    }
+    static bool onceAlign = false;
+    if (!onceAlign && strands_.loaded()) {
+        onceAlign = true;
+        strands_.alignRootsToSkinnedMesh(model_);
+    }
 }
 
 namespace {
@@ -601,23 +659,15 @@ void TalkingCharacter::applyMorphs(const float* w) {
 }
 
 void TalkingCharacter::poseIdle() {
-    if (idle_ < 0) { pose_.assign(model_.bindPose, model_.bindPose + model_.boneCount); return; }
-    const ModelAnimation& a = anims_[idle_];
-    if (a.frameCount < 2) { std::copy(a.framePoses[0], a.framePoses[0] + model_.boneCount, pose_.begin()); return; }
-    const float len = (a.frameCount - 1) * kAnimFrame;
-    const float f = std::fmod(idleT_, len) / kAnimFrame;
-    const int f0 = std::min((int)f, a.frameCount - 2);
-    const float k = f - (float)f0;
-    const Transform* p0 = a.framePoses[f0];
-    const Transform* p1 = a.framePoses[f0 + 1];
-    for (int b = 0; b < model_.boneCount; b++) {
-        pose_[b].translation = Vector3Lerp(p0[b].translation, p1[b].translation, k);
-        pose_[b].rotation = QuaternionSlerp(p0[b].rotation, p1[b].rotation, k);
-        pose_[b].scale = Vector3Lerp(p0[b].scale, p1[b].scale, k);
-    }
+    // Bind pose only until strands use real world head matrices. Idle frame 0 ≠ bind → floating hair.
+    (void)idleT_;
+    pose_.assign(model_.bindPose, model_.bindPose + model_.boneCount);
 }
 
 void TalkingCharacter::aimEyes() {
+    // Mixamo graft has eye.L/R stubs but no lid bones — aiming them rotates nothing useful
+    // and can skew bind. Skip unless real lid bones exist (MPFB).
+    if (lidUp_[0].bone < 0 && lidUp_[1].bone < 0) return;
     const Vector3 cam = camera().position;   // model space (the model is drawn untransformed)
     for (int e : {eyeL_, eyeR_}) {
         if (e < 0) continue;
@@ -667,38 +717,66 @@ void TalkingCharacter::skin() {
 }
 
 Camera3D TalkingCharacter::camera() const {
-    // Head to upper third of the body (crown ~1.93 m down to the chest), from slightly above the top of
-    // her head and a little to her right (t415: mirrored, she turns toward screen-right), so she is seen at a slight angle while her eyes find the lens.
+    // Face close-up. Mixamo pose translations are local — don't use them as world.
+    // Strands / body sit near Y≈1.65–1.85 after glTF Y-up export.
     Camera3D c{};
-    c.position = {-0.36f, 1.91f, 1.50f};
-    c.target = {0.f, 1.705f, 0.03f};
+    Vector3 face = {0.f, 1.72f, 0.10f};
+    if (headBone_ >= 0 && model_.bones) {
+        const char* hn = model_.bones[headBone_].name;
+        const bool mixamo = std::strncmp(hn, "mixamorig", 9) == 0;
+        if (!mixamo && (int)pose_.size() > headBone_) {
+            // Flat / MPFB-style: bone translation ≈ world face.
+            face = pose_[headBone_].translation;
+        }
+    }
+    c.target = face;
+    c.position = {face.x, face.y + 0.01f, face.z + 1.15f};
     c.up = {0, 1, 0};
-    c.fovy = 25.5f;   // v4: pulled back so the flight helmet (crown ~1.94 m) fits; was 19.24 (t415: face 20% larger) with target y 1.675 for the bare head
+    c.fovy = 24.f;
     c.projection = CAMERA_PERSPECTIVE;
     return c;
 }
 
-void TalkingCharacter::draw() const {
+void TalkingCharacter::drawWorld(const Camera3D& cam, const Matrix& modelXf) const {
     if (!loaded_) return;
-    rlDrawRenderBatchActive();
-    const Camera3D cam = camera();
-    BeginMode3D(cam);
     SetShaderValue(shader_, locView_, &cam.position, SHADER_UNIFORM_VEC3);
-    for (int pass = 0; pass < 3; pass++) {   // opaque, then the additive cornea glints, then alpha-tested hair / brow / lash cards
+    for (int pass = 0; pass < 3; pass++) {
         for (int m = 0; m < model_.meshCount; m++) {
-            const int want = kind_[m] == Cornea ? 1 : kind_[m] == Card ? 2 : 0;
+            const int k = kind_[m];
+            const int want = k == Cornea ? 1 : (k == Card || k == HairCard) ? 2 : 0;
             if (!visible_[m] || want != pass) continue;
-            const int kind = kind_[m];
-            const float cut = (kind == Card || kind == Cloth) ? 0.5f : -1.f;
-            SetShaderValue(shader_, locKind_, &kind, SHADER_UNIFORM_INT);
+            if (k == Cornea) continue;
+            const int shaderKind = (k == HairCard) ? Card : k;  // FS only knows Card for alpha-cut sheets
+            const float cut = (k == Card || k == HairCard || k == Cloth) ? 0.5f : -1.f;
+            SetShaderValue(shader_, locKind_, &shaderKind, SHADER_UNIFORM_INT);
             SetShaderValue(shader_, locCut_, &cut, SHADER_UNIFORM_FLOAT);
             SetShaderValue(shader_, locOccl_, &occl_[m], SHADER_UNIFORM_FLOAT);
-            if (kind == Card || kind == Cloth) rlDisableBackfaceCulling();
-            if (kind == Cornea) { BeginBlendMode(BLEND_ADDITIVE); rlDisableDepthMask(); }
-            DrawMesh(model_.meshes[m], model_.materials[model_.meshMaterial[m]], model_.transform);
-            if (kind == Cornea) { rlDrawRenderBatchActive(); rlEnableDepthMask(); EndBlendMode(); }
+            if (k == Card || k == HairCard || k == Cloth) rlDisableBackfaceCulling();
+            DrawMesh(model_.meshes[m], model_.materials[model_.meshMaterial[m]], modelXf);
             rlEnableBackfaceCulling();
         }
     }
+    rlDrawRenderBatchActive();
+    if (strands_.loaded()) {
+        // Strands authored in model bind space; draw after pushing the same world transform via raylib MVP.
+        // Temporary: draw with identity then rely on modelXf baked into a one-shot headDelta when identity.
+        // For cinematic close-ups modelXf is usually near-identity at origin; hangar placement uses scale+translate.
+        constexpr float kLightScale = 0.5625f;
+        auto sc = [&](Vector3 v) { return Vector3Scale(v, kLightScale); };
+        rlPushMatrix();
+        rlMultMatrixf(MatrixToFloat(modelXf));
+        strands_.draw(cam, Vector3Normalize({0.62f, 0.55f, 0.66f}), sc({1.02f, 0.92f, 0.81f}),
+                      Vector3Normalize({-0.85f, 0.12f, 0.60f}), sc({0.44f, 0.46f, 0.52f}),
+                      Vector3Normalize({-0.45f, 0.45f, -0.80f}), sc({0.85f, 0.93f, 1.12f}),
+                      sc({0.034f, 0.036f, 0.046f}));
+        rlPopMatrix();
+    }
+}
+
+void TalkingCharacter::draw() const {
+    if (!loaded_) return;
+    const Camera3D cam = camera();
+    BeginMode3D(cam);
+    drawWorld(cam, model_.transform);
     EndMode3D();
 }

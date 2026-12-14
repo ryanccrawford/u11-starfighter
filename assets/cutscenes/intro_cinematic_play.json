@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "type": "cinematic",
+      "timeline": "cutscenes/intro_cinematic.json"
+    }
+  ]
+}

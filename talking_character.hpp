@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include "hair_strands.hpp"
 #include <string>
 #include <vector>
 
@@ -24,6 +25,9 @@ public:
     void start(float idleLead);   // reset: idle for idleLead seconds, then speak the line
     void update(float dt);
     void draw() const;   // 3D close-up over whatever 2D is already on screen
+    // Cinematic / world: same mesh + strand hair, caller owns BeginMode3D / camera / transform.
+    void drawWorld(const Camera3D& cam, const Matrix& modelXf) const;
+    bool hasStrands() const { return strands_.loaded(); }
     void stop();                         // skip: silence the line
     bool finished() const;               // idle lead + line + a short settle are over
     bool speaking() const;
@@ -34,7 +38,7 @@ private:
     struct BoneRot { int bone = -1; std::vector<int> moved; };   // a bone and every bone below it
     struct Target { int viseme = -1; std::vector<int> local; std::vector<Vector3> delta; };
     struct MorphMesh { int mesh = -1; std::vector<int> verts; std::vector<float> base; std::vector<Target> targets; };
-    enum Kind { Skin = 0, Eye = 1, Card = 2, Cloth = 3, Mouth = 4, Cornea = 5, Teeth = 6 };
+    enum Kind { Skin = 0, Eye = 1, Card = 2, Cloth = 3, Mouth = 4, Cornea = 5, Teeth = 6, HairCard = 7 };
 
     bool loadMorphs(const std::string& glb);
     bool loadTrack(const std::string& path);
@@ -48,8 +52,11 @@ private:
     void aimEyes();
     void skin();
     Camera3D camera() const;
+    int findBone(const char* name) const;
 
     Model model_{};
+    HairStrands strands_;
+    int headBone_ = -1;
     ModelAnimation* anims_ = nullptr;
     int animCount_ = 0, idle_ = -1;
     std::vector<Transform> pose_;

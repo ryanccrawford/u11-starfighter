@@ -5,12 +5,16 @@ include(FetchContent)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+# Desktop PC (RTX 5070 Ti): OpenGL 4.3 core for compute shaders / SSBOs (strand hair).
+# Must be set before raylib is configured. shooter-android keeps ES via its own CMakeLists.
+set(OPENGL_VERSION "4.3" CACHE STRING "Force a specific OpenGL Version?" FORCE)
 FetchContent_Declare(
     raylib
     URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz
     URL_HASH SHA256=aea98ecf5bc5c5e0b789a76de0083a21a70457050ea4cc2aec7566935f5e258e
 )
 FetchContent_MakeAvailable(raylib)
+message(STATUS "raylib OpenGL: OPENGL_VERSION=${OPENGL_VERSION}")
 
 FetchContent_Declare(
     nlohmann_json
@@ -74,6 +78,9 @@ set(SHOOTER_SOURCES
     audio.cpp
     cutscene.cpp
     talking_character.cpp
+    hair_strands.cpp
+    cinematic.cpp
+    bay_door.cpp
     profile.cpp
     render3d.cpp
     vfx.cpp
@@ -92,6 +99,16 @@ add_executable(shooter ${SHOOTER_SOURCES})
 target_compile_features(shooter PRIVATE cxx_std_17)
 target_compile_options(shooter PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/W4 /O2>)
 target_link_libraries(shooter PRIVATE raylib nlohmann_json::nlohmann_json Jolt ozz_animation)
+
+# Close-up strand / hipoly face preview (PC). Run from out dir so assets/ is beside the exe.
+add_executable(talk_strands_preview tools/talk_strands_preview.cpp talking_character.cpp hair_strands.cpp)
+target_compile_features(talk_strands_preview PRIVATE cxx_std_17)
+target_link_libraries(talk_strands_preview PRIVATE raylib nlohmann_json::nlohmann_json)
+add_custom_command(TARGET talk_strands_preview POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/assets"
+        "$<TARGET_FILE_DIR:talk_strands_preview>/assets"
+)
 
 # PC-only link+run proof for Jolt + ozz (not shipped as gameplay).
 add_executable(jolt_ozz_smoke tools/jolt_ozz_smoke.cpp)

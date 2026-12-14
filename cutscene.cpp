@@ -32,6 +32,7 @@ static std::string characterModelPath(Assets& assets, const std::string& rel) {
 bool Cutscene::load(const std::string& id, Assets& assets) {
     if (heroModelLoaded_) { UnloadModel(heroModel_); heroModel_ = {}; heroModelLoaded_ = false; }
     talk_.reset();
+    cinematic_.reset();
     assets_ = &assets;
     steps_.clear(); actors_.clear(); idx_ = 0; t_ = 0; done_ = true;
     bgImage_ = nullptr; title_.clear(); fade_ = 1; fadeFrom_ = 1; fadeTo_ = 0;
@@ -49,6 +50,7 @@ bool Cutscene::load(const std::string& id, Assets& assets) {
             if (j.contains("to")) st.b = {j["to"][0], j["to"][1]};
             if (j.contains("color")) st.color = {(unsigned char)j["color"][0].get<int>(), (unsigned char)j["color"][1].get<int>(), (unsigned char)j["color"][2].get<int>(), 255};
             st.model = j.value("model", ""); st.visemes = j.value("visemes", ""); st.voice = j.value("voice", ""); st.idle = j.value("idle", 3.0f);
+            st.timeline = j.value("timeline", "");
             steps_.push_back(st);
         }
     } catch (const std::exception& e) { fprintf(stderr, "CUTSCENE bad %s: %s\n", id.c_str(), e.what()); return false; }
@@ -74,6 +76,23 @@ void Cutscene::begin() {
     else if (st.type == "shake") shake_ = st.amount;
     else if (st.type == "title") title_ = st.text;
     else if (st.type == "character") { if (talk_) talk_->start(st.idle); }
+    else if (st.type == "cinematic") {
+#if defined(__aarch64__)
+        // Tablet: skip real-time cinematic (use 2D intro elsewhere).
+        fprintf(stderr, "CUTSCENE cinematic skipped on tablet profile\n");
+        done_ = true;
+        return;
+#else
+        cinematic_ = std::make_unique<CinematicPlayer>();
+        const std::string tl = st.timeline.empty() ? "cutscenes/intro_cinematic.json" : st.timeline;
+        if (!cinematic_->load(tl)) {
+            fprintf(stderr, "CUTSCENE cinematic load failed %s\n", tl.c_str());
+            cinematic_.reset();
+            done_ = true;
+            return;
+        }
+#endif
+    }
     else if (st.type == "actor") {
         Actor a; a.id = st.actor; a.a = st.a; a.b = st.b; a.dur = st.duration; a.size = st.amount > 0 ? st.amount : 1;
         a.flip = st.b.x < st.a.x;
@@ -99,15 +118,24 @@ void Cutscene::update(float dt, Audio& audio) {
     shake_ = std::fmax(0.f, shake_ - dt);
     for (auto& a : actors_) a.t = std::fmin(a.t + dt, a.dur);
     bool tap = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER);
-    // SKIP button: top-right corner
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && GetMouseX() > GetScreenWidth() - 160 && GetMouseY() < 70) {
+    Step& st = steps_[idx_];
+    // SKIP button: top-right corner (also Esc during cinematic)
+    if ((IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && GetMouseX() > GetScreenWidth() - 160 && GetMouseY() < 70) ||
+        (st.type == "cinematic" && IsKeyPressed(KEY_ESCAPE))) {
         if (talk_) talk_->stop();
+        audio.cinematicMusicStop(0.3f);
         audio.voiceDuck(false);
+        cinematic_.reset();
         done_ = true; return;
     }
-    Step& st = steps_[idx_];
     bool next = false;
-    if (st.type == "character") {   // idle, then the voice line with lip sync; a tap skips the close-up
+    if (st.type == "cinematic") {
+        if (!cinematic_) next = true;
+        else {
+            cinematic_->update(dt, audio);
+            next = cinematic_->done();
+        }
+    } else if (st.type == "character") {   // idle, then the voice line with lip sync; a tap skips the close-up
         if (!talk_) next = true;
         else {
             talk_->update(dt);
@@ -145,6 +173,10 @@ void Cutscene::draw(float W, float H, float s, const Texture2D& glow) const {
         BeginBlendMode(BLEND_ADDITIVE);
         DrawTexturePro(glow, {0, 0, (float)glow.width, (float)glow.height}, {W * 0.6f + off.x, H * 0.4f + off.y, W, H}, {W / 2, H / 2}, 0, Fade(bgColor_.r + bgColor_.g + bgColor_.b > 60 ? bgColor_ : Color{60, 80, 200, 255}, 0.5f));
         EndBlendMode();
+    }
+    if (!done_ && cinematic_ && steps_[idx_].type == "cinematic") {
+        cinematic_->draw(W, H);
+        return;
     }
     const bool closeUp = !done_ && talk_ && steps_[idx_].type == "character";
     if (closeUp) {   // t400: real-time 3D talking close-up; the title banner and the ships wait for the next steps

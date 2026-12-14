@@ -24,6 +24,7 @@ Rules and operational constraints for any AI working on the U11 Starfighter repo
   Do not introduce artificial floating, hovering, side-to-side oscillation, or idle swaying animations to ships. In space, hulls stay rigid on their vectors; motion comes solely from physics, throttle, banking, and player steering.
 - **The sun is the only light:**
   Directional illumination comes exclusively from the single solar light source across space, planets, ships, and terrain. Ship-mounted navigation lights and strobes are allowed. **No ambient fill lights, rim lights, or secondary omni lights are permitted.**
+  No sun within 100 light years: cutscene and interior scenes use local lights only (emergency lights, ship lights/engine glow, helmet lamp); no sun or directional light.
 
 ---
 

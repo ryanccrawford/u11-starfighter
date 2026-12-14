@@ -1,0 +1,166 @@
+{
+ "schema": "u11.music_cues/1",
+ "file": "Titan_s_Unspoken_Grave.ogg",
+ "duration_s": 175.647,
+ "sample_rate": 44100,
+ "channels": 2,
+ "bpm_estimate": 80.5,
+ "bpm_note": "librosa alternates: 107.7 (3:4 relation) and 161.5 (eighth-note pulse ~0.372 s). Hits in the breakdown sit on a 6.0 s grid (2 bars at ~80 BPM). Tempo is NOT rigid - use the measured cue times below, not a beat grid.",
+ "integrated_lufs": -11.6,
+ "true_peak_dbfs": 0.1,
+ "loudness_range_lu": 13.8,
+ "sections": [
+  {
+   "t0": 0,
+   "t1": 24,
+   "name": "Sparse ambient intro (-18..-26 dBFS RMS), opens with a hard impact at 0.10"
+  },
+  {
+   "t0": 24,
+   "t1": 47.35,
+   "name": "Main drop, driving (-13..-15 dB)"
+  },
+  {
+   "t0": 47.35,
+   "t1": 97.14,
+   "name": "Full driving body, louder (-11.8..-14 dB)"
+  },
+  {
+   "t0": 97.14,
+   "t1": 102.07,
+   "name": "Fall to near silence (-42 dB at 1:40), tension"
+  },
+  {
+   "t0": 102.07,
+   "t1": 143.9,
+   "name": "Breakdown: big hits every 6 s then a riser; quiet between hits (-30..-53 dB)"
+  },
+  {
+   "t0": 143.9,
+   "t1": 168.6,
+   "name": "Final full drop, sustained (-11..-14 dB)"
+  },
+  {
+   "t0": 168.6,
+   "t1": 175.647,
+   "name": "Step-down then fade-out to silence (-21 dB -> -66 dB)"
+  }
+ ],
+ "hits": [
+  {
+   "t": 0.1,
+   "kind": "opening impact",
+   "strength": "strongest onset in the file"
+  },
+  {
+   "t": 23.95,
+   "kind": "MAIN DROP (bass rise; loudness crosses -20 dB at 22.02 as a riser)"
+  },
+  {
+   "t": 29.34,
+   "kind": "beat group (0.37 s triplet-like spacing), repeats every 6 s: 35.34, 41.34, 47.35"
+  },
+  {
+   "t": 47.35,
+   "kind": "section change, louder"
+  },
+  {
+   "t": 97.14,
+   "kind": "loudness FALL (not a hit)"
+  },
+  {
+   "t": 102.07,
+   "kind": "BIG HIT 1 (every 6 s: 102.07, 108.07, 114.07 are the three big bass hits)"
+  },
+  {
+   "t": 108.07,
+   "kind": "BIG HIT 2 (strongest onset after the intro)"
+  },
+  {
+   "t": 114.07,
+   "kind": "BIG HIT 3 (bass strongest)"
+  },
+  {
+   "t": 119.83,
+   "kind": "hit 4 (-15 dBFS, after riser)"
+  },
+  {
+   "t": 125.95,
+   "kind": "hit 5"
+  },
+  {
+   "t": 132.07,
+   "kind": "BIG HIT 6"
+  },
+  {
+   "t": 137.86,
+   "kind": "hit 7"
+  },
+  {
+   "t": 143.9,
+   "kind": "FINAL DROP / light-speed arrival (loudness crosses -20 dB at 143.88, bass rise 143.92)"
+  },
+  {
+   "t": 168.6,
+   "kind": "step-down: from -11 dB to -21 dB"
+  }
+ ],
+ "envelope_bumps_intro": [
+  0.17,
+  2.45,
+  8.45,
+  14.43,
+  17.9,
+  20.64
+ ],
+ "hf_risers": [
+  {
+   "t0": 20,
+   "t1": 24
+  },
+  {
+   "t0": 116.4,
+   "t1": 120.2
+  },
+  {
+   "t0": 138,
+   "t1": 143.9
+  }
+ ],
+ "quiet_spans": [
+  [
+   99,
+   102
+  ],
+  [
+   103,
+   108
+  ],
+  [
+   109,
+   114
+  ],
+  [
+   115,
+   120
+  ],
+  [
+   128,
+   132
+  ],
+  [
+   141,
+   144
+  ]
+ ],
+ "ending": {
+  "loud_until_s": 168.5,
+  "down_to_minus_21_db_s": 168.8,
+  "below_minus_30_db_s": 170.6,
+  "below_minus_60_db_s": 174.6,
+  "last_audible_s": 174.6,
+  "file_end_s": 175.647,
+  "note": "it is a fade-out, not a hard stop; the last ~1 s of the file is digital silence"
+ },
+ "accuracy": "onset times +/-0.05 s from librosa on 44.1 kHz decode; MP3 decode adds ~0 s offset in ffmpeg/librosa (raylib minimp3 adds none; OGG re-encode of the same decode is provided)"
+}
