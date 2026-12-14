@@ -1,0 +1,2068 @@
+{
+ "schema": "u11.intro_cinematic/1",
+ "draft": false,
+ "note": "DRAFT from Grok Bot, 2026-12-14. All times are MUSIC-CLOCK seconds (audio playback position), never frame time. Camera poses are glTF Y-up metres in the shared cruiser frame (LVL_HANGAR and LVL_OUTER_HULL use the same frame). Poses are starting poses derived from Ryan-approved Blender camera viewpoints; tune in-engine to meet each shot's framing notes. Updated 2026-12-14 with Ryan's answers (music credit, placeholder bay door, lighting, Stacy 1.75 m, credits).",
+ "total_s": 179,
+ "music": {
+  "share": "C:\\U11Share\\assets\\audio\\intro\\Titan_s_Unspoken_Grave.ogg",
+  "repo_rel": "audio/intro/Titan_s_Unspoken_Grave.ogg",
+  "original_mp3": "audio/intro/Titan_s_Unspoken_Grave.mp3",
+  "duration_s": 175.647,
+  "looping": false,
+  "cues_file": "audio/intro/intro_music_cues.json",
+  "envelope_file": "audio/intro/intro_music_envelope.json",
+  "credit": "Music by Ryan Crawford",
+  "confirmed_by_ryan": true
+ },
+ "convention": {
+  "units": "m",
+  "up": "+Y",
+  "blender_to_gltf": "(x,y,z)_blender -> (x,z,-y)_glTF",
+  "lens": "Blender lens on 36 mm sensor width, 16:9; vfov = 2*atan((18/lens)*(9/16))",
+  "aspect_letterbox": 2.39,
+  "target_fps_cadence": "presentation uncapped; motion-blur shutter = 180 deg at 24 fps (1/48 s) regardless of refresh"
+ },
+ "assets": {
+  "cruiser_hull": {
+   "share": "C:\\U11Share\\assets\\star_cruiser\\game_export\\LVL_OUTER_HULL.glb",
+   "repo_rel": "star_cruiser/game_export/LVL_OUTER_HULL.glb",
+   "lod": "read game_export_manifest.json for current LOD0/LOD1 names (re-export in progress 2026-12-14)"
+  },
+  "cruiser_hangar": {
+   "share": "C:\\U11Share\\assets\\star_cruiser\\game_export\\LVL_HANGAR.glb",
+   "repo_rel": "star_cruiser/game_export/LVL_HANGAR.glb"
+  },
+  "manifest": {
+   "share": "C:\\U11Share\\assets\\star_cruiser\\game_export\\game_export_manifest.json"
+  },
+  "never_load": "C:\\U11Share\\assets\\star_cruiser\\game_export\\interior_disabled\\*  (interior sections, ~7 GB, hidden)",
+  "hull_textures": {
+   "share_dir": "C:\\U11Share\\assets\\star_cruiser\\textures\\",
+   "pending_copy_from": "E:\\cruiser_finish\\textures\\hullfilm3_*.png + hulltrim2_rgba.png (Home-Server)",
+   "names": [
+    "hullfilm*_basecolor/normal/roughness/metallic/ao/height.png",
+    "hulltrim*_rgba.png"
+   ]
+  },
+  "player_ship": {
+   "repo_rel": "models/player_starfighter.glb",
+   "pc": "C:\\Users\\ryanc\\U11-unlock\\shooter\\assets\\models\\player_starfighter.glb",
+   "share_src": "C:\\U11Share\\assets\\develop\\player_starfighter\\canopy_v8\\player_starfighter_v8.glb",
+   "anims": [
+    "Landing_Gear_Master (6.0 s)",
+    "GUN_SPIN_Master (3.0 s)"
+   ],
+   "root_node": "PLAYER_ROOT",
+   "length_m": 10,
+   "landing_scale": 1.5,
+   "tris": 61754
+  },
+  "stacy_suit_helmet": {
+   "share": "C:\\U11Share\\assets\\characters\\stacy\\stacy_flightsuit.glb",
+   "also": "C:\\U11Share\\assets\\characters\\stacy\\stacy_flightsuit_visor_closed.glb",
+   "note": "suit + Helmet_* meshes, only an Idle clip, MakeHuman rig bone names"
+  },
+  "stacy_clips": {
+   "repo_rel": "characters/stacy/stacy_mixamo.glb",
+   "hi": "characters/stacy/stacy_mixamo_hipoly.glb",
+   "note": "47 Mixamo clips, mixamorig:* skeleton, no helmet mesh (has socket_helmet / socket_helmet_lamp nodes)"
+  },
+  "font": {
+   "repo_rel": "fonts/Oxanium-variable.ttf"
+  },
+  "existing_landing_reference_video": "C:\\U11Share\\assets\\star_cruiser\\renders\\landing_anim_v3\\landing_preview_v3.mp4 (22.5 s, silent; v5 = 24.5 s)",
+  "stacy_strand_hair": {
+   "repo_rel": "characters/stacy/stacy_hair_strands.bin",
+   "glb": "characters/stacy/stacy_mixamo.glb",
+   "note": "Required: Ryan v4 strand hair (STHS). Cinematic loads TalkingCharacter + HairStrands; no hair cards."
+  }
+ },
+ "landing": {
+  "reference_script": "C:\\U11Share\\assets\\star_cruiser\\landing_anim_src\\v5_scripts\\landing_anim_v5.py",
+  "fps": 24,
+  "tau0_music_s": 145,
+  "pad_floor_y": -69.75,
+  "pad_center_xz": [
+   -130,
+   18
+  ],
+  "ship_scale": 1.5,
+  "path_blender_xyz_keys": "(frame, x=-130, y, z): f1 y=-340 z=-32 | f60 y=-110.5 z=-50 | f108 y=-52 z=-57 | f150 y=YS-9 z=ZL+10.5 | f180 y=YS z=ZL+9.5 | f225 z=ZL+9.0 | f285 z=ZL+4.4 | f312 z=ZL+2.1 | f333 z=ZL+0.55 | f345 z=ZL (touchdown) ; YS about -18 (pad centre), ZL = pad_floor + 1.5*gear_extension",
+  "yaw": "f1..f90 nose into hangar (yaw pi); f180..f258 rotate to yaw 2pi (nose to the mouth)",
+  "events_frames": {
+   "shield": 60,
+   "arrive": 180,
+   "rot": [
+    180,
+    258
+   ],
+   "descent_start": 225,
+   "skids": [
+    312,
+    333
+   ],
+   "touchdown": 345,
+   "engines_off": [
+    348,
+    405
+   ],
+   "canopy": [
+    378,
+    504
+   ],
+   "fog": [
+    384,
+    450
+   ],
+   "end": 588
+  },
+  "shots_frames": {
+   "S1_EST_OutsideMouth": [
+    1,
+    42
+   ],
+   "S2_LOW_ShieldPunch": [
+    43,
+    90
+   ],
+   "S3_LOW_DeckTrack": [
+    91,
+    162
+   ],
+   "S4_LOW_PadSweep": [
+    163,
+    258
+   ],
+   "S5_LOW_DescentLong": [
+    259,
+    309
+   ],
+   "S6_XLOW_SkidImpact": [
+    310,
+    360
+   ],
+   "S7_LOW_CanopyFog": [
+    361,
+    477
+   ],
+   "S8_LOW_HeroFinal": [
+    478,
+    588
+   ]
+  },
+  "ray_check": "Blender verified 288 rays, 0 blocked on 2026-12-14; the builder repeats a ray test of the path against the loaded GLB LOD1 collision proxy"
+ },
+ "hangar_nodes": {
+  "bay_shield": {
+   "node": "BayShield",
+   "bounds_min": [
+    -247.4,
+    -67.4,
+    110.5
+   ],
+   "bounds_max": [
+    -12.6,
+    49.4,
+    110.5
+   ],
+   "material": "SC_BayShield_Energy (emissive 5.0)"
+  },
+  "energy_rim": {
+   "node": "Bay_EnergyRim",
+   "material": "SC_EnergyRim cyan 0.12,0.78,1.0 x4.5"
+  },
+  "frame": {
+   "nodes": [
+    "Bay_Frame",
+    "Bay_Frame_InnerLip"
+   ],
+   "bounds_min": [
+    -266,
+    -86,
+    110
+   ],
+   "bounds_max": [
+    6,
+    68,
+    122
+   ]
+  },
+  "apron": {
+   "nodes": [
+    "Bay_Apron_Deck",
+    "Bay_Apron_Hinge",
+    "Bay_Apron_Strut_0..4"
+   ],
+   "deck_end_z": 175
+  },
+  "pad": {
+   "nodes": [
+    "Pad_Ring",
+    "Pad_Surround",
+    "Pad_LightSockets"
+   ],
+   "ring_bounds_min": [
+    -161.5,
+    -69.9,
+    -13.5
+   ],
+   "ring_bounds_max": [
+    -98.5,
+    -69.6,
+    49.5
+   ]
+  },
+  "emergency_housings": {
+   "nodes": [
+    "IND_H_emerg",
+    "IND_H_emerg.001..005"
+   ],
+   "positions": [
+    [
+     -246.88,
+     -66.4,
+     67
+    ],
+    [
+     -246.88,
+     -66.4,
+     22
+    ],
+    [
+     -246.88,
+     -66.4,
+     -23
+    ],
+    [
+     -13.12,
+     -66.4,
+     52
+    ],
+    [
+     -13.12,
+     -66.4,
+     7
+    ],
+    [
+     -13.12,
+     -66.4,
+     -38
+    ]
+   ],
+   "note": "glTF Y-up node translations (x,y,z) taken from LVL_HANGAR.glb on 2026-12-14 (old export; re-read after re-export)",
+   "materials": [
+    "IND_EmergencyAmber (1,0.45,0.05 x3)",
+    "IND_EmergencyRed (1,0.12,0.03 x6)"
+   ]
+  },
+  "other_emissive_materials": [
+   "IND_Flood_LIGHTS_HANGAR_BAY (x18)",
+   "IND_PathLight (x5)",
+   "SC_PadLight (x10)",
+   "IND_DoorStripTeal",
+   "IND_DoorStripLit",
+   "IND_StatusGreen",
+   "IND_StatusLiveGreen",
+   "IND_StatusLiveAmber",
+   "SC_ConsoleScreen"
+  ],
+  "hull_emissive_materials": [
+   "OH5_CyanPanel",
+   "OH5_WindowLight",
+   "OH5_Nozzle_Core"
+  ],
+  "hazard_band": "continuous 45 degree hazard band (re-export pending: verify node name in game_export_manifest.json)",
+  "bay_door": {
+   "status": "TODO - no door exists yet; Ryan will have a proper door modelled later",
+   "asset": null,
+   "implementation": "placeholder",
+   "todo": true,
+   "interface": "BayDoor { load(pathOrEmpty); setClosedFraction(f); closedFraction(); draw(cam); bounds(); isPlaceholder(); }",
+   "placeholder": {
+    "type": "two plain sliding slabs",
+    "leaf_size_m": [
+     123.5,
+     128,
+     6
+    ],
+    "plane_z": 112,
+    "start": "fully open, parked in side walls",
+    "motion": "ease-in 0 to 4 m/s over 3 s then constant",
+    "closed_fraction_at_end": 0.2
+   },
+   "beat": {
+    "start_closing_s": 173.8,
+    "still_closing_at_handoff_s": 179.0
+   },
+   "swap_later": "set asset to the real door GLB path and add GlbBayDoor; timeline unchanged"
+  }
+ },
+ "camera_presets_gltf": {
+  "c_hangar": {
+   "pos": [
+    -288,
+    76,
+    273
+   ],
+   "target": [
+    -244,
+    54,
+    237
+   ],
+   "lens_mm": 22,
+   "blender_pos": [
+    -288,
+    -273.03,
+    76
+   ],
+   "blender_target": [
+    -244,
+    -237.03,
+    54
+   ]
+  },
+  "c_hangar_ledge": {
+   "pos": [
+    -60,
+    -87,
+    294
+   ],
+   "target": [
+    -120,
+    -103,
+    237
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    -60,
+    -294.03,
+    -87
+   ],
+   "blender_target": [
+    -120,
+    -237.03,
+    -103
+   ]
+  },
+  "c_engine": {
+   "pos": [
+    860.5,
+    -40.1,
+    156.8
+   ],
+   "target": [
+    810.5,
+    -58.1,
+    106.8
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    860.45,
+    -156.77,
+    -40.1
+   ],
+   "blender_target": [
+    810.45,
+    -106.77,
+    -58.1
+   ]
+  },
+  "c_tower": {
+   "pos": [
+    -95,
+    179,
+    125
+   ],
+   "target": [
+    -25,
+    164,
+    55
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    -95,
+    -125,
+    178.99
+   ],
+   "blender_target": [
+    -25,
+    -55,
+    163.99
+   ]
+  },
+  "c_bridge": {
+   "pos": [
+    -98,
+    269,
+    120
+   ],
+   "target": [
+    12,
+    235,
+    0
+   ],
+   "lens_mm": 30,
+   "blender_pos": [
+    -98,
+    -120,
+    268.99
+   ],
+   "blender_target": [
+    12,
+    0,
+    234.99
+   ]
+  },
+  "c_navdeck": {
+   "pos": [
+    -532,
+    86,
+    200
+   ],
+   "target": [
+    -496,
+    80,
+    168
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    -532,
+    -200,
+    86.03
+   ],
+   "blender_target": [
+    -496,
+    -168,
+    80.03
+   ]
+  },
+  "c_rcs": {
+   "pos": [
+    -759.6,
+    26,
+    147.8
+   ],
+   "target": [
+    -729,
+    21,
+    127
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    -759.57,
+    -147.8,
+    26
+   ],
+   "blender_target": [
+    -729,
+    -126.96,
+    21
+   ]
+  },
+  "c_engine34": {
+   "pos": [
+    1020.5,
+    90,
+    300
+   ],
+   "target": [
+    712.4,
+    -25,
+    60
+   ],
+   "lens_mm": 32,
+   "blender_pos": [
+    1020.45,
+    -300,
+    90
+   ],
+   "blender_target": [
+    712.4,
+    -60,
+    -25
+   ]
+  },
+  "f_ryan_towerbase": {
+   "pos": [
+    -118,
+    137.7,
+    72
+   ],
+   "target": [
+    -20,
+    177.7,
+    25
+   ],
+   "lens_mm": 22,
+   "blender_pos": [
+    -118,
+    -72,
+    137.69
+   ],
+   "blender_target": [
+    -20,
+    -25,
+    177.69
+   ]
+  },
+  "f_tower_close": {
+   "pos": [
+    -95,
+    177.7,
+    125
+   ],
+   "target": [
+    -25,
+    162.7,
+    55
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    -95,
+    -125,
+    177.69
+   ],
+   "blender_target": [
+    -25,
+    -55,
+    162.69
+   ]
+  },
+  "f_hull_wall": {
+   "pos": [
+    -915.2,
+    26,
+    133.7
+   ],
+   "target": [
+    -886,
+    20,
+    107.9
+   ],
+   "lens_mm": 24,
+   "blender_pos": [
+    -915.18,
+    -133.69,
+    26
+   ],
+   "blender_target": [
+    -886,
+    -107.88,
+    20
+   ]
+  },
+  "f_bridge_ryan": {
+   "pos": [
+    -85.3,
+    302.6,
+    105
+   ],
+   "target": [
+    25.7,
+    238.6,
+    0
+   ],
+   "lens_mm": 30,
+   "blender_pos": [
+    -85.26,
+    -105,
+    302.56
+   ],
+   "blender_target": [
+    25.7,
+    0,
+    238.6
+   ]
+  },
+  "f_beauty": {
+   "pos": [
+    -1649.5,
+    620,
+    1350
+   ],
+   "target": [
+    -434.5,
+    -20,
+    0
+   ],
+   "lens_mm": 30,
+   "blender_pos": [
+    -1649.5,
+    -1350,
+    620
+   ],
+   "blender_target": [
+    -434.5,
+    0,
+    -20
+   ]
+  },
+  "g_hullnum": {
+   "pos": [
+    -900.2,
+    11,
+    147.9
+   ],
+   "target": [
+    -844,
+    20,
+    114.1
+   ],
+   "lens_mm": 32,
+   "blender_pos": [
+    -900.2,
+    -147.9,
+    11
+   ],
+   "blender_target": [
+    -844,
+    -114.1,
+    20
+   ]
+  },
+  "g_turrets_wide": {
+   "pos": [
+    -640,
+    190,
+    330
+   ],
+   "target": [
+    -470,
+    95,
+    40
+   ],
+   "lens_mm": 30,
+   "blender_pos": [
+    -640,
+    -330,
+    190
+   ],
+   "blender_target": [
+    -470,
+    -40,
+    95
+   ]
+  },
+  "h_roof_turret": {
+   "pos": [
+    -2,
+    284,
+    66
+   ],
+   "target": [
+    27,
+    258,
+    18
+   ],
+   "lens_mm": 34,
+   "blender_pos": [
+    -2,
+    -66,
+    284
+   ],
+   "blender_target": [
+    27,
+    -18,
+    258
+   ]
+  },
+  "h_tower_top": {
+   "pos": [
+    -150,
+    330,
+    150
+   ],
+   "target": [
+    18,
+    238,
+    0
+   ],
+   "lens_mm": 28,
+   "blender_pos": [
+    -150,
+    -150,
+    330
+   ],
+   "blender_target": [
+    18,
+    0,
+    238
+   ]
+  }
+ },
+ "credits": {
+  "start_s": 24,
+  "end_s": 143.8,
+  "card_period_s": 6,
+  "font": "Oxanium",
+  "style": "small caps, tracked +120, bottom-left safe area, 0.9 opacity white, letterboxed frame, never over bright",
+  "cards": [
+   {
+    "k": 0,
+    "card": 1,
+    "t_in": 24.2,
+    "fade_in": 0.8,
+    "hold_until": 29.0,
+    "t_out_end": 29.8,
+    "lines": [
+     "U11 STARFIGHTER"
+    ],
+    "status": "title card - final"
+   },
+   {
+    "k": 1,
+    "card": 2,
+    "t_in": 30.2,
+    "fade_in": 0.8,
+    "hold_until": 35.0,
+    "t_out_end": 35.8,
+    "lines": [
+     "Story by Ryan Crawford"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 2,
+    "card": 3,
+    "t_in": 36.2,
+    "fade_in": 0.8,
+    "hold_until": 41.0,
+    "t_out_end": 41.8,
+    "lines": [
+     "Produced by Ryan Crawford"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 3,
+    "card": 4,
+    "t_in": 42.2,
+    "fade_in": 0.8,
+    "hold_until": 47.0,
+    "t_out_end": 47.8,
+    "lines": [
+     "Directed by Ryan Crawford"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 4,
+    "card": 5,
+    "t_in": 48.2,
+    "fade_in": 0.8,
+    "hold_until": 53.0,
+    "t_out_end": 53.8,
+    "lines": [
+     "[PLACEHOLDER: Lead Programmer]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 5,
+    "card": 6,
+    "t_in": 54.2,
+    "fade_in": 0.8,
+    "hold_until": 59.0,
+    "t_out_end": 59.8,
+    "lines": [
+     "[PLACEHOLDER: Programming]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 6,
+    "card": 7,
+    "t_in": 60.2,
+    "fade_in": 0.8,
+    "hold_until": 65.0,
+    "t_out_end": 65.8,
+    "lines": [
+     "Graphics and Design:",
+     "Grok Bot, Gemini and OpenAI"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 7,
+    "card": 8,
+    "t_in": 66.2,
+    "fade_in": 0.8,
+    "hold_until": 71.0,
+    "t_out_end": 71.8,
+    "lines": [
+     "[PLACEHOLDER: Level Design]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 8,
+    "card": 9,
+    "t_in": 72.2,
+    "fade_in": 0.8,
+    "hold_until": 77.0,
+    "t_out_end": 77.8,
+    "lines": [
+     "Animation: Mixamo"
+    ],
+    "status": "final (Ryan typed 'Maximo'; means Mixamo)"
+   },
+   {
+    "k": 9,
+    "card": 10,
+    "t_in": 78.2,
+    "fade_in": 0.8,
+    "hold_until": 83.0,
+    "t_out_end": 83.8,
+    "lines": [
+     "[PLACEHOLDER: Lighting and VFX]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 10,
+    "card": 11,
+    "t_in": 84.2,
+    "fade_in": 0.8,
+    "hold_until": 89.0,
+    "t_out_end": 89.8,
+    "lines": [
+     "Music by Ryan Crawford"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 11,
+    "card": 12,
+    "t_in": 90.2,
+    "fade_in": 0.8,
+    "hold_until": 95.0,
+    "t_out_end": 95.8,
+    "lines": [
+     "Sound Effects:",
+     "Grok Bot, Gemini and OpenAI"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 12,
+    "card": 13,
+    "t_in": 96.2,
+    "fade_in": 0.8,
+    "hold_until": 101.0,
+    "t_out_end": 101.8,
+    "lines": [
+     "Voices: Text-to-Speech Engine"
+    ],
+    "status": "final"
+   },
+   {
+    "k": 13,
+    "card": 14,
+    "t_in": 102.2,
+    "fade_in": 0.8,
+    "hold_until": 107.0,
+    "t_out_end": 107.8,
+    "lines": [
+     "[PLACEHOLDER: Special Thanks]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 14,
+    "card": 15,
+    "t_in": 108.2,
+    "fade_in": 0.8,
+    "hold_until": 113.0,
+    "t_out_end": 113.8,
+    "lines": [
+     "[PLACEHOLDER: Additional Credits]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 15,
+    "card": 16,
+    "t_in": 114.2,
+    "fade_in": 0.8,
+    "hold_until": 119.0,
+    "t_out_end": 119.8,
+    "lines": [
+     "Flight suit by green_tomato",
+     "(MakeHuman community, CC0)"
+    ],
+    "status": "third-party - [CONFIRM]"
+   },
+   {
+    "k": 16,
+    "card": 17,
+    "t_in": 120.2,
+    "fade_in": 0.8,
+    "hold_until": 125.0,
+    "t_out_end": 125.8,
+    "lines": [
+     "MakeHuman / MPFB system assets (CC0)"
+    ],
+    "status": "third-party - [CONFIRM]"
+   },
+   {
+    "k": 17,
+    "card": 18,
+    "t_in": 126.2,
+    "fade_in": 0.8,
+    "hold_until": 131.0,
+    "t_out_end": 131.8,
+    "lines": [
+     "Font: Oxanium (SIL Open Font License)"
+    ],
+    "status": "third-party - [CONFIRM]"
+   },
+   {
+    "k": 18,
+    "card": 19,
+    "t_in": 132.2,
+    "fade_in": 0.8,
+    "hold_until": 137.0,
+    "t_out_end": 137.8,
+    "lines": [
+     "[PLACEHOLDER: Closing Card]"
+    ],
+    "status": "placeholder"
+   },
+   {
+    "k": 19,
+    "card": 20,
+    "t_in": 138.2,
+    "fade_in": 0.8,
+    "hold_until": 143.0,
+    "t_out_end": 143.8,
+    "lines": [
+     "U11 STARFIGHTER"
+    ],
+    "status": "closing title card - repeats card 1; final"
+   }
+  ],
+  "note": "Final text from Ryan 2026-12-14 for the named cards. Lines starting [PLACEHOLDER: are temporary until Ryan supplies real names. Third-party cards are marked [CONFIRM]. Last card fully faded at 143.8 s, before the 143.9 s arrival.",
+  "music_credit": "Music by Ryan Crawford (Ryan created the track with Google's AI music tool from his own direction prompt)"
+ },
+ "shots": [
+  {
+   "id": "S01_VOID",
+   "name": "Vast space",
+   "t0": 0,
+   "t1": 8.45,
+   "dur": 8.45,
+   "lens_mm": 18,
+   "vfov_deg": 58.7,
+   "camera": {
+    "from": {
+     "pos": [
+      -7800,
+      40,
+      2600
+     ],
+     "look": [
+      -9000,
+      1800,
+      -4000
+     ]
+    },
+    "to": {
+     "pos": [
+      -7700,
+      48,
+      2540
+     ],
+     "look": [
+      -7400,
+      900,
+      -3200
+     ]
+    },
+    "move": "very slow drift + 15 deg pan toward the ship side, no cut",
+    "ease": "linear",
+    "roll_deg": 0,
+    "angle": "low-left, horizon-free, camera pitched up ~12 deg"
+   },
+   "on_screen": "black -> dark starfield + faint dark nebula only; NO ship visible",
+   "sync": [
+    {
+     "t": 0.1,
+     "fx": "IMPACT: stars pop in, exposure +1.5 EV for 0.25 s decaying to base, 0.1 s bloom pulse, 1 camera-shake pulse (amp 0.25)"
+    },
+    {
+     "t": 2.45,
+     "fx": "micro shake pulse amp 0.12 + star twinkle ripple"
+    }
+   ]
+  },
+  {
+   "id": "S02_FIRST_LIGHTS",
+   "name": "First emergency lights",
+   "t0": 8.45,
+   "t1": 17.9,
+   "dur": 9.45,
+   "lens_mm": 35,
+   "vfov_deg": 32.3,
+   "camera": {
+    "from": {
+     "pos": [
+      -7700,
+      48,
+      2540
+     ],
+     "look": [
+      -5600,
+      300,
+      -1200
+     ]
+    },
+    "to": {
+     "pos": [
+      -7350,
+      60,
+      2300
+     ],
+     "look": [
+      -3300,
+      60,
+      150
+     ]
+    },
+    "move": "slow push-in while the pan settles on the bow region",
+    "ease": "in-out",
+    "angle": "low"
+   },
+   "on_screen": "a single amber speck blinks into existence at 8.45; cyan window light at 12.78; more at 14.43, 16.18, 17.90 so the dark hull outline is only implied by a loose line of emergency/window lights",
+   "sync": [
+    {
+     "t": 8.45,
+     "fx": "first emergency light appears (amber point + bloom halo)"
+    },
+    {
+     "t": 12.78,
+     "fx": "2nd light (cyan window)"
+    },
+    {
+     "t": 14.43,
+     "fx": "3rd light + tiny flicker"
+    },
+    {
+     "t": 16.18,
+     "fx": "4th light"
+    },
+    {
+     "t": 17.9,
+     "fx": "5th light, hull silhouette starts to occlude stars"
+    }
+   ]
+  },
+  {
+   "id": "S03_RISER",
+   "name": "Hull wall emerges (riser)",
+   "t0": 17.9,
+   "t1": 24,
+   "dur": 6.1,
+   "lens_mm": 28,
+   "vfov_deg": 39.8,
+   "camera": {
+    "from": {
+     "pos": [
+      -7350,
+      60,
+      2300
+     ],
+     "look": [
+      -3300,
+      60,
+      150
+     ]
+    },
+    "to": {
+     "pos": [
+      -4300,
+      45,
+      820
+     ],
+     "look": [
+      -1400,
+      30,
+      60
+     ]
+    },
+    "move": "accelerating push-in (ease-in), horizon-free, rising HF riser 20.6-24.0 -> camera speed x2.5",
+    "ease": "in",
+    "angle": "low, bow edge rises into frame top"
+   },
+   "on_screen": "dark bow wall slowly occludes the starfield; rim of the hull catches ONLY emergency light spill",
+   "sync": [
+    {
+     "t": 20.64,
+     "fx": "bump: lights brighten 30 % for 0.5 s"
+    },
+    {
+     "t": 22,
+     "fx": "riser loudness edge: start vignette tighten + chromatic aberration ramp to 0.4 px"
+    }
+   ]
+  },
+  {
+   "id": "S04_BOW_SKIM",
+   "name": "Hull skim (DROP) - credits begin",
+   "t0": 24,
+   "t1": 47.35,
+   "dur": 23.35,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "preset": "f_hull_wall",
+   "camera": {
+    "from": {
+     "pos": [
+      -915.2,
+      26,
+      133.7
+     ],
+     "look": [
+      -886,
+      20,
+      107.9
+     ]
+    },
+    "to": {
+     "pos": [
+      -640,
+      24,
+      142
+     ],
+     "look": [
+      -600,
+      18,
+      120
+     ]
+    },
+    "move": "HARD CUT ON THE DROP; ultra-low crawl 6-12 m above the plating dollying +X at ~12 m/s; very slight roll drift 1.5 deg",
+    "ease": "linear",
+    "angle": "extreme low, grazing the plates"
+   },
+   "on_screen": "film-quality hull plating close up (hullfilm normal/AO/roughness), panel seams, trim bands, an emergency light every ~80-150 m",
+   "sync": [
+    {
+     "t": 24,
+     "fx": "CUT + credit card 1 fades in + bloom pulse + camera thump amp 0.35"
+    },
+    {
+     "t": 29.34,
+     "fx": "light pulse on beat group (+60 % for 0.2 s)"
+    },
+    {
+     "t": 35.34,
+     "fx": "light pulse"
+    },
+    {
+     "t": 41.34,
+     "fx": "light pulse"
+    }
+   ]
+  },
+  {
+   "id": "S05_TURRETS",
+   "name": "Turret row from below",
+   "t0": 47.35,
+   "t1": 72,
+   "dur": 24.65,
+   "lens_mm": 30,
+   "vfov_deg": 37.3,
+   "preset": "g_turrets_wide",
+   "camera": {
+    "from": {
+     "pos": [
+      -640,
+      150,
+      330
+     ],
+     "look": [
+      -470,
+      95,
+      40
+     ]
+    },
+    "to": {
+     "pos": [
+      -380,
+      120,
+      300
+     ],
+     "look": [
+      -300,
+      110,
+      40
+     ]
+    },
+    "move": "low-angle slow tracking right with a slow tilt UP past the turret barrels to the stars",
+    "ease": "in-out",
+    "angle": "extreme low looking up"
+   },
+   "on_screen": "41 armoured turret rings as black silhouettes against stars with only edge-lit rims; all barrels at rest (no wiggle)",
+   "sync": [
+    {
+     "t": 47.35,
+     "fx": "section change: CUT; new card on the 6 s grid"
+    },
+    {
+     "t": 53.35,
+     "fx": "light pulse"
+    },
+    {
+     "t": 59.35,
+     "fx": "light pulse"
+    }
+   ]
+  },
+  {
+   "id": "S06_TOWER_CRANE",
+   "name": "Navdeck -> tower base -> bridge crane-up",
+   "t0": 72,
+   "t1": 97.14,
+   "dur": 25.14,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "preset": "c_navdeck",
+   "camera": {
+    "from": {
+     "pos": [
+      -532,
+      86,
+      200
+     ],
+     "look": [
+      -496,
+      80,
+      168
+     ]
+    },
+    "via": {
+     "pos": [
+      -118,
+      137.7,
+      72
+     ],
+     "look": [
+      -20,
+      177.7,
+      25
+     ],
+     "t": 84.5
+    },
+    "to": {
+     "pos": [
+      -98,
+      269,
+      120
+     ],
+     "look": [
+      12,
+      235,
+      0
+     ]
+    },
+    "move": "one continuous slow crane/tilt-up along the tower: navdeck -> tower base ledges -> bridge windows; spline through the 3 presets",
+    "ease": "in-out",
+    "angle": "low-to-high crane, upward tilt"
+   },
+   "on_screen": "tower base ledges, vents, ladders; the ORIGINAL bridge with a few dim windows",
+   "sync": [
+    {
+     "t": 77.35,
+     "fx": "light pulse"
+    },
+    {
+     "t": 89.35,
+     "fx": "light pulse"
+    },
+    {
+     "t": 96,
+     "fx": "all emergency lights begin a 1.1 s dim-down in step with the music fall (starts 97.14)"
+    }
+   ]
+  },
+  {
+   "id": "S07_SILENCE",
+   "name": "Dead silence hold",
+   "t0": 97.14,
+   "t1": 102.07,
+   "dur": 4.93,
+   "lens_mm": 40,
+   "vfov_deg": 28.4,
+   "camera": {
+    "from": {
+     "pos": [
+      -300,
+      20,
+      520
+     ],
+     "look": [
+      -300,
+      18,
+      100
+     ]
+    },
+    "to": {
+     "pos": [
+      -300,
+      20,
+      520
+     ],
+     "look": [
+      -300,
+      18,
+      100
+     ]
+    },
+    "move": "LOCKED OFF, no motion, no shake",
+    "ease": "none",
+    "angle": "low"
+   },
+   "on_screen": "almost black; ONE distant emergency light blinks at 0.9 Hz (heartbeat) with rack-focus from near hull edge to the light",
+   "sync": [
+    {
+     "t": 97.14,
+     "fx": "music falls: ambient bed to 0, hold"
+    },
+    {
+     "t": 100,
+     "fx": "lowest loudness (-42 dB): total stillness, lights at minimum"
+    }
+   ]
+  },
+  {
+   "id": "S08_NACELLE",
+   "name": "Cold engine nacelle",
+   "t0": 102.07,
+   "t1": 108.07,
+   "dur": 6,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "preset": "c_engine",
+   "camera": {
+    "from": {
+     "pos": [
+      860.5,
+      -40.1,
+      156.8
+     ],
+     "look": [
+      810.5,
+      -58.1,
+      106.8
+     ]
+    },
+    "to": {
+     "pos": [
+      880,
+      -30,
+      150
+     ],
+     "look": [
+      815,
+      -52,
+      100
+     ]
+    },
+    "move": "CUT ON HIT; slow tilt up the nacelle, 5 m/s dolly",
+    "ease": "out",
+    "angle": "low"
+   },
+   "on_screen": "dead nozzle with a faint OH5_Nozzle_Core ember",
+   "sync": [
+    {
+     "t": 102.07,
+     "fx": "HIT 1: cut, flash of all emergency lights (+120 % for 0.12 s), shake 0.5"
+    }
+   ]
+  },
+  {
+   "id": "S09_RCS",
+   "name": "RCS and hull macro",
+   "t0": 108.07,
+   "t1": 114.07,
+   "dur": 6,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "preset": "c_rcs",
+   "camera": {
+    "from": {
+     "pos": [
+      -759.6,
+      26,
+      147.8
+     ],
+     "look": [
+      -729,
+      21,
+      127
+     ]
+    },
+    "to": {
+     "pos": [
+      -700,
+      22,
+      150
+     ],
+     "look": [
+      -680,
+      18,
+      128
+     ]
+    },
+    "move": "CUT ON HIT; slow lateral track at 4 m/s",
+    "ease": "linear",
+    "angle": "low"
+   },
+   "on_screen": "hull number panels, vents-as-pipes relief, trim",
+   "sync": [
+    {
+     "t": 108.07,
+     "fx": "HIT 2: cut, light flash, shake 0.5"
+    }
+   ]
+  },
+  {
+   "id": "S10_ROOF",
+   "name": "Dorsal roof turrets",
+   "t0": 114.07,
+   "t1": 119.83,
+   "dur": 5.76,
+   "lens_mm": 34,
+   "vfov_deg": 33.2,
+   "preset": "h_roof_turret",
+   "camera": {
+    "from": {
+     "pos": [
+      -2,
+      284,
+      66
+     ],
+     "look": [
+      27,
+      258,
+      18
+     ]
+    },
+    "to": {
+     "pos": [
+      40,
+      262,
+      40
+     ],
+     "look": [
+      30,
+      258,
+      -10
+     ]
+    },
+    "move": "CUT ON HIT; low skim over the two roof turrets, rising HF riser from 116.4",
+    "ease": "in",
+    "angle": "very low"
+   },
+   "on_screen": "small roof turrets 0.55 scale (OH5_Turret.007 / .015), bridge underside",
+   "sync": [
+    {
+     "t": 114.07,
+     "fx": "HIT 3: cut + flash"
+    },
+    {
+     "t": 116.4,
+     "fx": "riser begins: chromatic aberration + grain ramp"
+    }
+   ]
+  },
+  {
+   "id": "S11_BRIDGE_UP",
+   "name": "Bridge from below",
+   "t0": 119.83,
+   "t1": 125.95,
+   "dur": 6.12,
+   "lens_mm": 30,
+   "vfov_deg": 37.3,
+   "preset": "f_bridge_ryan",
+   "camera": {
+    "from": {
+     "pos": [
+      -98,
+      245,
+      150
+     ],
+     "look": [
+      12,
+      235,
+      0
+     ]
+    },
+    "to": {
+     "pos": [
+      -70,
+      262,
+      120
+     ],
+     "look": [
+      12,
+      240,
+      0
+     ]
+    },
+    "move": "CUT ON HIT; slow crane up",
+    "ease": "out",
+    "angle": "low looking up"
+   },
+   "on_screen": "original bridge windows, antenna wire",
+   "sync": [
+    {
+     "t": 119.83,
+     "fx": "HIT 4: cut + flash"
+    }
+   ]
+  },
+  {
+   "id": "S12_TOWER_BASE",
+   "name": "Tower base ledges",
+   "t0": 125.95,
+   "t1": 132.07,
+   "dur": 6.12,
+   "lens_mm": 22,
+   "vfov_deg": 49.4,
+   "preset": "f_ryan_towerbase",
+   "camera": {
+    "from": {
+     "pos": [
+      -118,
+      137.7,
+      72
+     ],
+     "look": [
+      -20,
+      177.7,
+      25
+     ]
+    },
+    "to": {
+     "pos": [
+      -100,
+      150,
+      60
+     ],
+     "look": [
+      -20,
+      175,
+      10
+     ]
+    },
+    "move": "CUT ON HIT; slow push",
+    "ease": "in-out",
+    "angle": "low"
+   },
+   "on_screen": "recessed panels, ladders, crane bases",
+   "sync": [
+    {
+     "t": 125.95,
+     "fx": "HIT 5: cut + flash"
+    }
+   ]
+  },
+  {
+   "id": "S13_HANGAR_FAR",
+   "name": "Hangar mouth, first look",
+   "t0": 132.07,
+   "t1": 137.86,
+   "dur": 5.79,
+   "lens_mm": 50,
+   "vfov_deg": 22.9,
+   "preset": "c_hangar",
+   "camera": {
+    "from": {
+     "pos": [
+      -288,
+      40,
+      420
+     ],
+     "look": [
+      -130,
+      0,
+      110
+     ]
+    },
+    "to": {
+     "pos": [
+      -250,
+      20,
+      330
+     ],
+     "look": [
+      -130,
+      0,
+      110
+     ]
+    },
+    "move": "CUT ON HIT; long-lens compressed slow push toward the cyan-lit mouth, low angle",
+    "ease": "out",
+    "angle": "low"
+   },
+   "on_screen": "huge dark cavity; BayShield/EnergyRim cyan glow; amber emergency housings; the landing pad barely visible",
+   "sync": [
+    {
+     "t": 132.07,
+     "fx": "HIT 6: cut + flash; BayShield pulses once"
+    }
+   ]
+  },
+  {
+   "id": "S14_WARP_WAIT",
+   "name": "Apron edge looking out - the wait",
+   "t0": 137.86,
+   "t1": 143.9,
+   "dur": 6.04,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "camera": {
+    "from": {
+     "pos": [
+      -130,
+      -68.3,
+      60
+     ],
+     "look": [
+      -130,
+      -20,
+      2000
+     ]
+    },
+    "to": {
+     "pos": [
+      -130,
+      -68.3,
+      60
+     ],
+     "look": [
+      -130,
+      -15,
+      2000
+     ]
+    },
+    "move": "CUT ON HIT; almost locked off (3 cm/s creep); camera 1.5 m above the bay floor INSIDE the hangar looking out through the BayShield at the stars",
+    "ease": "linear",
+    "angle": "extreme low"
+   },
+   "on_screen": "stars only, seen through the faint cyan shield, empty landing pad low in frame; from 141.4 the stars stretch toward a vanishing point at screen centre",
+   "sync": [
+    {
+     "t": 137.86,
+     "fx": "HIT 7: cut"
+    },
+    {
+     "t": 141.4,
+     "fx": "WARP PRE-ROLL: star stretch 0 -> 0.6, motion blur ramp, tiny shake ramp"
+    },
+    {
+     "t": 143.4,
+     "fx": "star stretch to 1.0, field of view +6 deg, low rumble"
+    }
+   ]
+  },
+  {
+   "id": "S15_WARP_ARRIVAL",
+   "name": "Light-speed arrival",
+   "t0": 143.9,
+   "t1": 145,
+   "dur": 1.1,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "camera": {
+    "from": {
+     "pos": [
+      -130,
+      -68.3,
+      60
+     ],
+     "look": [
+      -130,
+      -20,
+      2000
+     ]
+    },
+    "to": {
+     "pos": [
+      -130,
+      -68.3,
+      60
+     ],
+     "look": [
+      -130,
+      -15,
+      2000
+     ]
+    },
+    "move": "same camera, ship streaks in from the vanishing point",
+    "ease": "none",
+    "angle": "extreme low"
+   },
+   "on_screen": "FLASH (<=0.1 s peak, blue-white) then the streaks collapse into Stacy's ship decelerating hard along the landing line",
+   "sync": [
+    {
+     "t": 143.9,
+     "fx": "FINAL DROP: warp flash + all streaks snap to points; shake 0.8; last credit has already faded out (143.8)"
+    }
+   ]
+  },
+  {
+   "id": "S16_EST_MOUTH",
+   "name": "Landing EST outside the mouth",
+   "t0": 145,
+   "t1": 146.71,
+   "dur": 1.71,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "landing_shot": "S1_EST_OutsideMouth",
+   "on_screen": "ship at 340 m out approaching the shield",
+   "sync": []
+  },
+  {
+   "id": "S17_SHIELD_PUNCH",
+   "name": "Ship punches through the shield",
+   "t0": 146.71,
+   "t1": 148.71,
+   "dur": 2,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "landing_shot": "S2_LOW_ShieldPunch",
+   "on_screen": "low angle as ship pierces BayShield; ripple",
+   "sync": [
+    {
+     "t": 147.46,
+     "fx": "BayShield ripple + EnergyRim spike (landing script F_SHIELD)"
+    }
+   ]
+  },
+  {
+   "id": "S18_DECK_TRACK",
+   "name": "Deck track",
+   "t0": 148.71,
+   "t1": 151.71,
+   "dur": 3,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "landing_shot": "S3_LOW_DeckTrack",
+   "on_screen": "low tracking along the hangar deck",
+   "sync": []
+  },
+  {
+   "id": "S19_PAD_SWEEP",
+   "name": "Pad sweep + 180 deg yaw",
+   "t0": 151.71,
+   "t1": 155.71,
+   "dur": 4,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "landing_shot": "S4_LOW_PadSweep",
+   "on_screen": "ship hovers over the pad, yaws 180 deg (152.46-155.70)",
+   "sync": [
+    {
+     "t": 152.46,
+     "fx": "ship arrives above pad (F_ARRIVE)"
+    }
+   ]
+  },
+  {
+   "id": "S20_DESCENT",
+   "name": "Descent",
+   "t0": 155.71,
+   "t1": 157.79,
+   "dur": 2.08,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "landing_shot": "S5_LOW_DescentLong",
+   "on_screen": "long low descent",
+   "sync": []
+  },
+  {
+   "id": "S21_SKID_IMPACT",
+   "name": "Skid impact",
+   "t0": 157.79,
+   "t1": 159.92,
+   "dur": 2.13,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "landing_shot": "S6_XLOW_SkidImpact",
+   "on_screen": "extreme low skids touch down; dust/steam",
+   "sync": [
+    {
+     "t": 159.33,
+     "fx": "TOUCHDOWN (F_TD) - camera thump amp 0.3, steam burst"
+    }
+   ]
+  },
+  {
+   "id": "S22_CANOPY_FOG",
+   "name": "Canopy opens through vapour",
+   "t0": 159.92,
+   "t1": 164.79,
+   "dur": 4.87,
+   "lens_mm": 28,
+   "vfov_deg": 39.8,
+   "landing_shot": "S7_LOW_CanopyFog",
+   "on_screen": "engines off 159.5-161.8, canopy opens 160.7-166.0, vapour clears",
+   "sync": [
+    {
+     "t": 160.7,
+     "fx": "canopy starts to open (needs CANOPY animation, see missing assets)"
+    }
+   ]
+  },
+  {
+   "id": "S23_HERO",
+   "name": "Hero reveal - Stacy visor open",
+   "t0": 164.79,
+   "t1": 167.5,
+   "dur": 2.71,
+   "lens_mm": 70,
+   "vfov_deg": 16.5,
+   "landing_shot": "S8_LOW_HeroFinal",
+   "on_screen": "close on Stacy in the cockpit, visor slides back",
+   "sync": [
+    {
+     "t": 164.83,
+     "fx": "visor slides back"
+    }
+   ]
+  },
+  {
+   "id": "S24_EXIT",
+   "name": "Stacy climbs out",
+   "t0": 167.5,
+   "t1": 172.6,
+   "dur": 5.1,
+   "lens_mm": 28,
+   "vfov_deg": 39.8,
+   "camera": {
+    "from": {
+     "pos": "ship_local(-4.5,0.6,3.0)",
+     "look": "ship_local(0,1.0,0)"
+    },
+    "to": {
+     "pos": "ship_local(-5.5,0.4,4.5)",
+     "look": "deck contact point"
+    },
+    "move": "low handheld-style track, camera never above Stacy's chest height",
+    "angle": "low"
+   },
+   "on_screen": "she stands (167.5-169.0), steps over the sill/wing (169.0-171.5), hops to the deck (hard-landing clip, 171.5)",
+   "sync": [
+    {
+     "t": 168.6,
+     "fx": "MUSIC STEP-DOWN: loudness drops to -21 dB then fades"
+    }
+   ]
+  },
+  {
+   "id": "S25_POWER_OFF",
+   "name": "Bay power flicks off, door starts closing",
+   "t0": 172.6,
+   "t1": 175.6,
+   "dur": 3,
+   "lens_mm": 24,
+   "vfov_deg": 45.7,
+   "camera": {
+    "from": {
+     "pos": "deck_level behind Stacy",
+     "look": "mouth"
+    },
+    "to": {
+     "pos": "slightly lower, drifting back",
+     "look": "mouth"
+    },
+    "move": "low angle from the deck toward the mouth with Stacy small in foreground",
+    "angle": "extreme low"
+   },
+   "on_screen": "3 flickers then all bay lights/shield/rim OFF at 173.0; helmet lamp ON; door leaves begin to close at 173.8",
+   "sync": [
+    {
+     "t": 173,
+     "fx": "POWER OFF (flicker 173.0/173.15/173.3, dark at 173.5)"
+    },
+    {
+     "t": 173.8,
+     "fx": "BAY DOOR starts closing"
+    },
+    {
+     "t": 175.65,
+     "fx": "music ends (file end)"
+    }
+   ]
+  },
+  {
+   "id": "S26_THIRD_PERSON",
+   "name": "Third-person close view -> gameplay",
+   "t0": 175.6,
+   "t1": 179,
+   "dur": 3.4,
+   "lens_mm": 40,
+   "vfov_deg": 28.4,
+   "camera": {
+    "from": {
+     "pos": "stacy_back_close",
+     "look": "stacy_head"
+    },
+    "to": {
+     "pos": "gameplay_chase_pose",
+     "look": "gameplay_chase_target"
+    },
+    "move": "blend into the gameplay chase camera; the last frame IS the first gameplay frame (no pop)",
+    "angle": "low-ish behind-shoulder"
+   },
+   "on_screen": "Stacy from behind/close 3rd person lit by her helmet lamp only; door still closing in the background",
+   "sync": [
+    {
+     "t": 179,
+     "fx": "HANDOFF: input enabled, cutscene ends"
+    }
+   ]
+  }
+ ],
+ "lighting": {
+  "rule": "Space stays DARK. NO sun and NO directional light anywhere (no sun within 100 light years - Ryan, 2026-12-14). No ambient fill. Allowed light ONLY: the cruiser's emergency lights (emissive materials + local point/spot lights near the hull, <=48 real lights, radius<=150 m), Stacy's ship lights and engine glow, her helmet lamp, and the brief light-speed flash (<=0.1 s). Bay lights only before the 173.0 s power-off. Sky IBL <= 0.03.",
+  "approved_by_ryan": true,
+  "agents_md_note_allowed": "No sun within 100 light years: cutscene and interior scenes use local lights only (emergency lights, ship lights/engine glow, helmet lamp); no sun or directional light."
+ },
+ "fx_ramps": {
+  "exposure_ev_base": -0.5,
+  "tonemap": "ACES filmic",
+  "bloom": {
+   "threshold": 1,
+   "intensity": 0.6,
+   "radius_px": 96
+  },
+  "grain": 0.035,
+  "vignette": 0.35,
+  "letterbox": 2.39,
+  "motion_blur_shutter": 0.5,
+  "dof": "on for S07,S24,S26; f/2.0 equivalent",
+  "chromatic_aberration_px_max": 0.8
+ },
+ "audio": {
+  "clock": "music stream played-time; interpolate with wall clock between buffer updates, snap if |drift|>40 ms",
+  "music_gain": 1,
+  "music_fade_events": [
+   {
+    "t": 168.6,
+    "note": "already in the file: step down then fade to silence at ~175.0"
+   }
+  ],
+  "sfx_missing": [
+   "canopy_servo",
+   "door_servo_start",
+   "door_servo_loop",
+   "power_down_thunk",
+   "light_flicker_buzz",
+   "footsteps_metal x6",
+   "suit_foley",
+   "warp_whoosh",
+   "hull_creak_low"
+  ],
+  "sfx_existing_usable": [
+   "sfx/space_drone_loop.wav",
+   "sfx/liftoff_ignition.wav",
+   "sfx/rocket_roar_loop.wav",
+   "sfx/cloud_whoosh.wav",
+   "sfx/entry_plasma_loop.wav"
+  ],
+  "duck": "all SFX at -12 dB under music until 168.6, then free"
+ },
+ "skip": {
+  "first_time_non_skippable": true,
+  "after_first_time": "skippable by holding Space/Enter/Start 1.0 s",
+  "config_keys": [
+   "intro.skippable_first_time=false",
+   "intro.always_skippable=false",
+   "intro.enabled=true"
+  ],
+  "persist_in_save": "intro_seen"
+ },
+ "handoff": {
+  "event": "on_intro_complete",
+  "payload": [
+   "stacy_world_pos",
+   "stacy_yaw",
+   "camera_pos",
+   "camera_target",
+   "camera_vfov",
+   "lamp_state",
+   "door_state",
+   "time_since_power_off"
+  ],
+  "requirement": "gameplay chase camera must be initialised from the payload camera so there is no pop"
+ },
+ "fallbacks": {
+  "missing_music": "continue with a silent timeline clock (wall time) and log ASSET missing",
+  "missing_hull_or_hangar": "draw procedural dark box + emergency light points and keep timing",
+  "missing_player_ship": "use assets/models/player_starfighter_tablet.glb then a placeholder wedge",
+  "missing_stacy": "use stacy_mixamo.glb then stacy.glb then capsule",
+  "missing_clips": "hold idle pose, slide along path",
+  "missing_bay_door": "placeholder two-leaf slabs via BayDoor interface (TODO real door)",
+  "missing_font": "raylib default font"
+ },
+ "budgets": {
+  "gpu": "RTX 5070 Ti 16 GB",
+  "visible_tris_target": "12-20 M (hull LOD0 + hangar + bridge + ship + Stacy)",
+  "draw_calls_max": 3500,
+  "vram_gb_max": 11.5,
+  "textures": "4096 sq for hull/ship/Stacy face, BC7/DXT5 DDS where available",
+  "frame_time_ms_target": "<= 8.3 ms (120 fps) average on 5070 Ti at 2560x1440 or 4K with DLSS-free native; never below 60 fps"
+ },
+ "stacy_height": {
+  "standing_height_m": 1.75,
+  "definition": "sole to bare-head crown, in starfighter model units (ship unscaled). Multiply by the ship instance scale while she is in/on the ship (landing uses ship x1.5 -> world 2.625 m).",
+  "helmet_top_height_m": 1.8,
+  "scale_factors": {
+   "stacy_flightsuit.glb": 0.9167,
+   "stacy_mixamo.glb": 0.9167
+  },
+  "native": {
+   "sole_y": -0.0058,
+   "bare_head_top_y": 1.9033,
+   "helmet_top_y": 1.958,
+   "native_height_m": 1.9091
+  },
+  "measured": {
+   "seat_pan_top_y": 0.335,
+   "cockpit_tub_floor_y": [
+    0.22,
+    0.28
+   ],
+   "canopy_inner_glass_min_y_over_seat": [
+    1.45,
+    1.47
+   ],
+   "headroom_above_seat_pan_m": [
+    1.12,
+    1.14
+   ],
+   "hangar_personnel_door_height_m": 4.9,
+   "interior_corridor_doors": "not measurable - interior sections disabled in export"
+  },
+  "seated_estimate": {
+   "sitting_height_m": 0.91,
+   "with_helmet_m": 0.96,
+   "clearance_to_canopy_m": [
+    0.16,
+    0.18
+   ]
+  },
+  "reason": "The cockpit was modelled for 1.75 (v4_stacy_block.py: 0.92 x 1.9 m -> 1.75 model units); 1.75 gives ~0.16-0.18 m seated helmet clearance under the canopy, reads as an adult woman, and clears the 4.9 m hangar doors. 1.89 m leaves only ~0.09 m.",
+  "load_time_rule": "scale = 1.75 / measuredSoleToCrown; assert resulting height 1.75 +/- 0.01 m",
+  "height_m": 1.75
+ },
+ "decisions_ryan_2026_12_14": {
+  "music": "Titan_s_Unspoken_Grave confirmed; credit 'Music by Ryan Crawford'",
+  "bay_door": "none yet; placeholder behind interface, TODO",
+  "lighting": "approved: no sun within 100 ly, local lights only",
+  "stacy_height_m": 1.75,
+  "credits": "final named cards supplied; placeholders marked"
+ }
+}

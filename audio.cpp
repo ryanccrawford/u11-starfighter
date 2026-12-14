@@ -325,6 +325,53 @@ void Audio::flight(const Flight& fIn) {
 }
 
 constexpr float kMusicMix = 0.55f;  // under the SFX, over the hum/engine
+
+void Audio::cinematicMusicStart(const std::string& path) {
+    if (!ok_) return;
+    cinematicMusicStop(0.f);
+    const std::string full = path.empty() ? path : (path[0] == '/' || (path.size() > 1 && path[1] == ':') ? path : "assets/" + path);
+    cine_ = LoadMusicStream(full.c_str());
+    if (cine_.stream.buffer == nullptr || cine_.frameCount == 0) {
+        fprintf(stderr, "ASSET missing: %s (cinematic music)\n", full.c_str());
+        cineLoaded_ = false;
+        return;
+    }
+    cine_.looping = false;
+    cineLoaded_ = true;
+    cineGain_ = 1.f;
+    cineFade_ = 0.f;
+    cineStopping_ = false;
+    SetMusicVolume(cine_, cineGain_ * kMusicMix * cfg::dev.musicLevel);
+    PlayMusicStream(cine_);
+    fprintf(stderr, "CINEMUSIC %s %.3fs (no loop)\n", full.c_str(), GetMusicTimeLength(cine_));
+}
+float Audio::cinematicMusicTime() const {
+    if (!ok_ || !cineLoaded_) return 0.f;
+    return GetMusicTimePlayed(cine_);
+}
+void Audio::cinematicMusicSeek(float seconds) {
+    if (!ok_ || !cineLoaded_) return;
+    SeekMusicStream(cine_, std::max(0.f, seconds));
+}
+void Audio::cinematicMusicStop(float fadeSeconds) {
+    if (!cineLoaded_) return;
+    if (fadeSeconds <= 0.f) {
+        StopMusicStream(cine_);
+        UnloadMusicStream(cine_);
+        cineLoaded_ = false;
+        cineStopping_ = false;
+        cineGain_ = 0.f;
+        return;
+    }
+    cineStopping_ = true;
+    cineFade_ = fadeSeconds;
+}
+bool Audio::cinematicMusicFinished() const {
+    if (!cineLoaded_) return true;
+    const float len = GetMusicTimeLength(cine_);
+    return GetMusicTimePlayed(cine_) >= len - 0.05f || !IsMusicStreamPlaying(cine_);
+}
+
 void Audio::music(const std::string& path) {
     if (!ok_) return;
     musWant_ = path;
@@ -343,6 +390,16 @@ void Audio::music(const std::string& path) {
 }
 void Audio::updateMusic(float dt) {
     if (!ok_) return;
+    if (cineLoaded_) {
+        UpdateMusicStream(cine_);
+        if (cineStopping_) {
+            cineGain_ = std::max(0.f, cineGain_ - dt / std::max(0.05f, cineFade_));
+            SetMusicVolume(cine_, cineGain_ * kMusicMix * cfg::dev.musicLevel);
+            if (cineGain_ <= 0.f) cinematicMusicStop(0.f);
+        } else {
+            SetMusicVolume(cine_, cineGain_ * kMusicMix * cfg::dev.musicLevel);
+        }
+    }
     if (sfxLog()) {   // t235: 2 Hz levels of the lance / flight slots and the music gain
         static double next = 0;
         if (GetTime() >= next) {
