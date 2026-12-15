@@ -1,35 +1,309 @@
 #include "cinematic.hpp"
+#include "pc_display.hpp"
+#include "ui_theme.hpp"
 #include "rlgl.h"
+#include "external/glad.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
+#ifndef GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX
+#define GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX 0x9047
+#define GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX 0x9048
+#define GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX 0x9049
+#endif
+#ifndef GL_TEXTURE_FREE_MEMORY_ATI
+#define GL_TEXTURE_FREE_MEMORY_ATI 0x87FC
+#define GL_VBO_FREE_MEMORY_ATI 0x87FB
+#endif
+
 using json = nlohmann::json;
+namespace fs = std::filesystem;
 
 namespace {
+// Dark-space hull: almost no fill — only a few dim emergency point lights + emissive.
+const char* CINE_VS = R"(#version 330
+in vec3 vertexPosition; in vec2 vertexTexCoord; in vec3 vertexNormal;
+uniform mat4 mvp; uniform mat4 matModel; uniform mat4 matNormal;
+out vec2 uv; out vec3 nrm; out vec3 worldPos;
+void main(){
+  uv = vertexTexCoord;
+  worldPos = (matModel * vec4(vertexPosition, 1.0)).xyz;
+  nrm = normalize((matNormal * vec4(vertexNormal, 0.0)).xyz);
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+})";
+const char* CINE_FS = R"(#version 330
+in vec2 uv; in vec3 nrm; in vec3 worldPos;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float amb;
+uniform vec3 light0, light1, light2;
+uniform vec3 lightCol;
+out vec4 o;
+float pointLit(vec3 lp, vec3 n) {
+  vec3 L = lp - worldPos;
+  float dist = length(L);
+  L /= max(dist, 1e-3);
+  float ndl = max(dot(n, L), 0.0);
+  float atten = 1.0 / (1.0 + 0.0015 * dist + 0.000015 * dist * dist);
+  return ndl * atten;
+}
+void main(){
+  vec4 texel = texture(texture0, uv) * colDiffuse;
+  vec3 albedo = texel.rgb;
+  vec3 n = normalize(nrm);
+  // Void: almost no fill — silhouette only. Ship emergency points do the rest.
+  vec3 col = albedo * amb;
+  float w = pointLit(light0, n) + pointLit(light1, n) + pointLit(light2, n);
+  col += albedo * lightCol * w;
+  o = vec4(col, texel.a);
+})";
+
 float easeInOutCubic(float u) {
     u = u < 0.f ? 0.f : (u > 1.f ? 1.f : u);
     return u < 0.5f ? 4.f * u * u * u : 1.f - std::pow(-2.f * u + 2.f, 3.f) / 2.f;
 }
 Vector3 v3(const json& a, Vector3 fb = {}) {
-    if (!a.is_array() || a.size() < 3) return fb;
-    return {(float)a[0], (float)a[1], (float)a[2]};
+    // Timeline uses both [x,y,z] arrays and glTF-style "x y z" strings.
+    if (a.is_string()) {
+        float x = 0, y = 0, z = 0;
+        if (std::sscanf(a.get_ref<const std::string&>().c_str(), "%f %f %f", &x, &y, &z) == 3)
+            return {x, y, z};
+        return fb;
+    }
+    if (a.is_array() && a.size() >= 3) {
+        auto num = [](const json& v, float d) -> float {
+            if (v.is_number()) return (float)v.get<double>();
+            if (v.is_string()) {
+                try { return std::stof(v.get<std::string>()); } catch (...) { return d; }
+            }
+            return d;
+        };
+        return {num(a[0], fb.x), num(a[1], fb.y), num(a[2], fb.z)};
+    }
+    return fb;
 }
 std::string assetsPath(const std::string& rel) {
     if (rel.empty()) return {};
     if (rel[0] == '/' || (rel.size() > 1 && rel[1] == ':')) return rel;
     return "assets/" + rel;
 }
+bool copyFileReplace(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    fs::create_directories(to.parent_path(), ec);
+    fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+    return !ec && fs::exists(to);
+}
 }  // namespace
 
 CinematicPlayer::~CinematicPlayer() {
+    for (StreamSlot* s : {&hullStream_, &hangarStream_, &shipStream_, &stacyStream_}) {
+        if (s->worker.joinable()) s->worker.join();
+    }
     if (hullOk_) UnloadModel(hull_);
     if (hangarOk_) UnloadModel(hangar_);
     if (shipOk_) UnloadModel(ship_);
     if (fontOk_) UnloadFont(font_);
     if (stacy_) stacy_->unload();
+    if (cineShOk_) UnloadShader(cineSh_);
+#if defined(_WIN32)
+    if (savedAa_ >= 0) {
+        pcDisplaySetAA(savedAa_);
+        savedAa_ = -1;
+    }
+#endif
+}
+
+std::string CinematicPlayer::cachePathFor(const std::string& rel) {
+    // Local SSD cache — avoids stalling on \\Home-server SMB while the intro runs.
+    const char* base = getenv("LOCALAPPDATA");
+    fs::path root = base ? fs::path(base) / "U11" / "cinematic-cache" : fs::temp_directory_path() / "u11-cinematic-cache";
+    return (root / rel).string();
+}
+
+void CinematicPlayer::kickStream(StreamSlot& slot, const char* tag, const char* relPreferred, const char* relFallback) {
+    if (slot.state.load() != 0) return;
+    std::string rel = relPreferred ? relPreferred : "";
+    if (rel.empty() || !FileExists(assetsPath(rel).c_str())) {
+        if (relFallback && FileExists(assetsPath(relFallback).c_str())) rel = relFallback;
+        else {
+            fprintf(stderr, "CINEMATIC stream miss %s (%s)\n", tag, relPreferred ? relPreferred : "?");
+            slot.state = 3;
+            return;
+        }
+    }
+    slot.tag = tag;
+    slot.srcRel = rel;
+    slot.state = 1;
+    slot.worker = std::thread([this, &slot]() {
+        const std::string src = assetsPath(slot.srcRel);
+        const std::string dst = cachePathFor(slot.srcRel);
+        const auto t0 = std::chrono::steady_clock::now();
+        // Already local & same size → reuse
+        bool ok = false;
+        try {
+            fs::path sp(src), dp(dst);
+            if (fs::exists(dp) && fs::exists(sp) && fs::file_size(dp) == fs::file_size(sp)) {
+                ok = true;
+            } else {
+                ok = copyFileReplace(sp, dp);
+            }
+            // Stacy needs the strand bin beside the GLB in the cache folder.
+            if (ok && slot.tag == "stacy") {
+                fs::path strandSrc = sp.parent_path() / "stacy_hair_strands.bin";
+                fs::path strandDst = dp.parent_path() / "stacy_hair_strands.bin";
+                if (fs::exists(strandSrc)) copyFileReplace(strandSrc, strandDst);
+            }
+        } catch (...) {
+            ok = false;
+        }
+        const double sec =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (ok) {
+            slot.localPath = dst;
+            slot.state = 2;
+            fprintf(stderr, "CINEMATIC stream ready %s (%.2fs) %s\n", slot.tag.c_str(), sec, dst.c_str());
+        } else {
+            slot.state = 3;
+            fprintf(stderr, "CINEMATIC stream FAIL %s from %s\n", slot.tag.c_str(), src.c_str());
+        }
+    });
+}
+
+Vector3 CinematicPlayer::pushOutsideHull(Vector3 p, const BoundingBox& b, float clearance) {
+    const Vector3 mn = {b.min.x - clearance, b.min.y - clearance, b.min.z - clearance};
+    const Vector3 mx = {b.max.x + clearance, b.max.y + clearance, b.max.z + clearance};
+    const bool inside = p.x > mn.x && p.x < mx.x && p.y > mn.y && p.y < mx.y && p.z > mn.z && p.z < mx.z;
+    if (!inside) return p;
+    // Push to nearest face of the expanded box (keeps skim framing, exits the plating).
+    const float dxL = p.x - mn.x, dxR = mx.x - p.x;
+    const float dyL = p.y - mn.y, dyR = mx.y - p.y;
+    const float dzL = p.z - mn.z, dzR = mx.z - p.z;
+    float best = dxL; int axis = 0; float sign = -1.f;
+    auto consider = [&](float d, int a, float s) {
+        if (d < best) { best = d; axis = a; sign = s; }
+    };
+    consider(dxR, 0, +1.f); consider(dyL, 1, -1.f); consider(dyR, 1, +1.f);
+    consider(dzL, 2, -1.f); consider(dzR, 2, +1.f);
+    if (axis == 0) p.x = (sign < 0) ? mn.x : mx.x;
+    else if (axis == 1) p.y = (sign < 0) ? mn.y : mx.y;
+    else p.z = (sign < 0) ? mn.z : mx.z;
+    return p;
+}
+
+// Outward unit normal of the AABB face we pushed onto (0 if already outside).
+static Vector3 hullPushNormal(Vector3 p, const BoundingBox& b, float clearance) {
+    const Vector3 mn = {b.min.x - clearance, b.min.y - clearance, b.min.z - clearance};
+    const Vector3 mx = {b.max.x + clearance, b.max.y + clearance, b.max.z + clearance};
+    const float eps = 0.5f;
+    if (std::fabs(p.x - mn.x) < eps) return {-1, 0, 0};
+    if (std::fabs(p.x - mx.x) < eps) return {1, 0, 0};
+    if (std::fabs(p.y - mn.y) < eps) return {0, -1, 0};
+    if (std::fabs(p.y - mx.y) < eps) return {0, 1, 0};
+    if (std::fabs(p.z - mn.z) < eps) return {0, 0, -1};
+    if (std::fabs(p.z - mx.z) < eps) return {0, 0, 1};
+    return {0, 0, 0};
+}
+
+void CinematicPlayer::pumpStreams() {
+    auto upload = [&](StreamSlot& slot, Model& model, bool& okFlag) {
+        if (slot.state.load() != 2) return;
+        if (slot.worker.joinable()) slot.worker.join();
+        model = LoadModel(slot.localPath.c_str());
+        okFlag = model.meshCount > 0;
+        // raylib Mesh.indices are unsigned short. glTF u32→u16 cast sprays any piece with
+        // vertexCount > 65535. Split export should keep pieces ≤60k; still audit after load.
+        int skipped = 0, badIdx = 0, collapsed = 0;
+        for (int i = 0; i < model.meshCount; i++) {
+            Mesh& mesh = model.meshes[i];
+            if (mesh.vertexCount > 65535) {
+                fprintf(stderr,
+                        "CINEMATIC SKIP %s mesh[%d] verts=%d tris=%d (raylib u16 index overflow)\n",
+                        slot.tag.c_str(), i, mesh.vertexCount, mesh.triangleCount);
+                mesh.triangleCount = 0;
+                skipped++;
+                continue;
+            }
+            // Post-load: indices must reference verts in this mesh (catches bad remap / loader bugs).
+            if (mesh.indices && mesh.triangleCount > 0) {
+                const int nIdx = mesh.triangleCount * 3;
+                unsigned short hi = 0;
+                for (int k = 0; k < nIdx; k++)
+                    if (mesh.indices[k] > hi) hi = mesh.indices[k];
+                if ((int)hi >= mesh.vertexCount) {
+                    fprintf(stderr,
+                            "CINEMATIC BADIDX %s mesh[%d] verts=%d maxIdx=%u tris=%d (skipping)\n",
+                            slot.tag.c_str(), i, mesh.vertexCount, (unsigned)hi, mesh.triangleCount);
+                    mesh.triangleCount = 0;
+                    badIdx++;
+                    skipped++;
+                    continue;
+                }
+            }
+            if (mesh.vertexCount >= 3) {
+                BoundingBox bb = GetMeshBoundingBox(mesh);
+                const float sx = bb.max.x - bb.min.x, sy = bb.max.y - bb.min.y, sz = bb.max.z - bb.min.z;
+                const float extent = sx > sy ? (sx > sz ? sx : sz) : (sy > sz ? sy : sz);
+                if (extent < 1e-3f && mesh.vertexCount > 64) {
+                    fprintf(stderr, "CINEMATIC COLLAPSED %s mesh[%d] verts=%d extent=%.6f\n",
+                            slot.tag.c_str(), i, mesh.vertexCount, extent);
+                    collapsed++;
+                }
+            }
+        }
+        if (badIdx || collapsed)
+            fprintf(stderr, "CINEMATIC %s audit badIdx=%d collapsed=%d\n", slot.tag.c_str(), badIdx, collapsed);
+        if (okFlag && (slot.tag == "hull" || slot.tag == "hangar" || slot.tag == "ship"))
+            applyCineMaterials(model);
+        slot.state = okFlag ? 4 : 3;
+        long long bytes = 0;
+        try { bytes = (long long)fs::file_size(slot.localPath); } catch (...) {}
+        fprintf(stderr, "CINEMATIC uploaded %s meshes=%d ok=%d skipped_u16=%d bytes=%lld path=%s\n",
+                slot.tag.c_str(), model.meshCount, okFlag ? 1 : 0, skipped, bytes, slot.localPath.c_str());
+        if (okFlag && slot.tag == "hull") {
+            hullBounds_ = GetModelBoundingBox(model);
+            hullBoundsOk_ = true;
+            hullTris_ = 0;
+            for (int i = 0; i < model.meshCount; i++) hullTris_ += model.meshes[i].triangleCount;
+            fprintf(stderr, "CINEMATIC hull AABB (%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f) tris=%d meshes=%d\n",
+                    hullBounds_.min.x, hullBounds_.min.y, hullBounds_.min.z,
+                    hullBounds_.max.x, hullBounds_.max.y, hullBounds_.max.z,
+                    hullTris_, model.meshCount);
+        }
+        if (okFlag && slot.tag == "hangar") {
+            hangarBounds_ = GetModelBoundingBox(model);
+            hangarBoundsOk_ = true;
+            fprintf(stderr, "CINEMATIC hangar AABB (%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f) meshes=%d\n",
+                    hangarBounds_.min.x, hangarBounds_.min.y, hangarBounds_.min.z,
+                    hangarBounds_.max.x, hangarBounds_.max.y, hangarBounds_.max.z, model.meshCount);
+        }
+    };
+    upload(hullStream_, hull_, hullOk_);
+    upload(hangarStream_, hangar_, hangarOk_);
+    upload(shipStream_, ship_, shipOk_);
+    if (stacyStream_.state.load() == 2) {
+        if (stacyStream_.worker.joinable()) stacyStream_.worker.join();
+        stacy_ = std::make_unique<TalkingCharacter>();
+        const std::string glb = stacyStream_.localPath;
+        const std::string vis = assetsPath("voice/stacy_intro.visemes.json");
+        if (!stacy_->load(glb, FileExists(vis.c_str()) ? vis : std::string(), std::string())) {
+            fprintf(stderr, "CINEMATIC Stacy upload failed\n");
+            stacy_.reset();
+            stacyStream_.state = 3;
+        } else {
+            if (!stacy_->hasStrands())
+                fprintf(stderr, "CINEMATIC WARN: Stacy cache missing strands\n");
+            else
+                fprintf(stderr, "CINEMATIC Stacy strand hair OK (streamed)\n");
+            stacy_->start(9999.f);
+            stacyScale_ = 0.9167f;
+            stacyStream_.state = 4;
+        }
+    }
 }
 
 bool CinematicPlayer::load(const std::string& timelineRel) {
@@ -41,50 +315,31 @@ bool CinematicPlayer::load(const std::string& timelineRel) {
         return false;
     }
 
+    // Match ui_theme: variable Oxanium needs an explicit ASCII codepoint set or the atlas is empty
+    // (LoadFontEx(..., nullptr, 0) → invisible credits).
     const std::string fontPath = assetsPath("fonts/Oxanium-variable.ttf");
     if (FileExists(fontPath.c_str())) {
-        font_ = LoadFontEx(fontPath.c_str(), 64, nullptr, 0);
-        fontOk_ = font_.texture.id != 0;
-    }
-    if (!fontOk_) fprintf(stderr, "ASSET missing: %s (credits use default font)\n", fontPath.c_str());
-
-    auto tryModel = [](const char* rel, Model& out, bool& ok, const char* tag) {
-        const std::string p = assetsPath(rel);
-        if (!FileExists(p.c_str())) {
-            fprintf(stderr, "ASSET missing: %s (%s)\n", p.c_str(), tag);
-            ok = false;
-            return;
+        int cps[95];
+        for (int i = 0; i < 95; i++) cps[i] = 32 + i;
+        font_ = LoadFontEx(fontPath.c_str(), 96, cps, 95);
+        fontOk_ = font_.texture.id != 0 && font_.glyphCount > 0;
+        if (fontOk_) {
+            GenTextureMipmaps(&font_.texture);
+            SetTextureFilter(font_.texture, TEXTURE_FILTER_TRILINEAR);
         }
-        out = LoadModel(p.c_str());
-        ok = out.meshCount > 0;
-        if (!ok) fprintf(stderr, "ASSET bad model %s\n", p.c_str());
-        else fprintf(stderr, "CINEMATIC loaded %s meshes=%d\n", tag, out.meshCount);
-    };
-    tryModel("star_cruiser/game_export/LVL_OUTER_HULL.glb", hull_, hullOk_, "hull");
-    tryModel("star_cruiser/game_export/LVL_HANGAR.glb", hangar_, hangarOk_, "hangar");
-    tryModel("models/player_starfighter.glb", ship_, shipOk_, "ship");
+    }
+    if (!fontOk_) fprintf(stderr, "ASSET missing/bad: %s (credits use default font)\n", fontPath.c_str());
+    else fprintf(stderr, "CINEMATIC credits font OK glyphs=%d\n", font_.glyphCount);
 
     door_ = makeBayDoor("");
     door_->setClosedFraction(0.f);
 
-    // Stacy with strand hair (v4 baseline) — required for intro.
-    stacy_ = std::make_unique<TalkingCharacter>();
-    const std::string glb = assetsPath("characters/stacy/stacy_mixamo.glb");
-    const std::string vis = assetsPath("voice/stacy_intro.visemes.json");
-    const std::string voice = assetsPath("voice/stacy_intro.ogg");
-    if (!stacy_->load(glb, FileExists(vis.c_str()) ? vis : std::string(),
-                      FileExists(voice.c_str()) ? voice : std::string())) {
-        fprintf(stderr, "ASSET missing: Stacy mixamo (+ strands) — cinematic continues without her mesh\n");
-        stacy_.reset();
-    } else {
-        if (!stacy_->hasStrands())
-            fprintf(stderr, "CINEMATIC WARN: Stacy loaded but stacy_hair_strands.bin missing beside GLB\n");
-        else
-            fprintf(stderr, "CINEMATIC Stacy strand hair OK\n");
-        stacy_->start(9999.f);  // hold idle; no voice line during flyby
-        // Measure scale to 1.75 m (prompt §4.2).
-        stacyScale_ = 0.9167f;
-    }
+    // Stream heavy assets: void/credits start immediately; worker copies off share → local cache,
+    // main thread uploads when ready (OpenGL must stay on this thread).
+    // LOD1 only — never fall back to full LVL_OUTER_HULL.glb (~9.5M tris / 327MB).
+    kickStream(hullStream_, "hull", "star_cruiser/game_export/LVL_OUTER_HULL_LOD1.glb", nullptr);
+    kickStream(shipStream_, "ship", "models/player_starfighter.glb", nullptr);
+    // Hangar + Stacy kicked later by clock (see update).
 
     t_ = 0;
     lastMusicT_ = 0;
@@ -93,10 +348,17 @@ bool CinematicPlayer::load(const std::string& timelineRel) {
     powerOff_ = false;
     bayLightsOn_ = true;
     doorClosed_ = 0.f;
+    stacyKickTried_ = false;
     done_ = false;
     loaded_ = true;
-    fprintf(stderr, "CINEMATIC ready total=%.1fs shots=%zu credits=%zu music=%s\n", totalS_, shots_.size(),
-            credits_.size(), musicPath_.c_str());
+#if defined(_WIN32)
+    // Ultrawide 16x MSAA + 1.5M-tri LOD1 = ~7 FPS. Drop AA for the intro only.
+    savedAa_ = pcDisplayRequestedAA();
+    pcDisplaySetAA(2);
+    fprintf(stderr, "CINEMATIC display AA %d -> 2 (restore on exit)\n", savedAa_);
+#endif
+    fprintf(stderr, "CINEMATIC ready (streaming) total=%.1fs shots=%zu credits=%zu music=%s\n", totalS_,
+            shots_.size(), credits_.size(), musicPath_.c_str());
     return true;
 }
 
@@ -166,6 +428,12 @@ bool CinematicPlayer::parseTimeline(const std::string& path) {
                 sh.fromTarget = sh.toTarget = v3(s.value("target", json::array({0, 0, 0})));
             }
             shots_.push_back(std::move(sh));
+            if (shots_.size() <= 4) {
+                fprintf(stderr, "CINEMATIC shot %s t=%.1f-%.1f pos=(%.1f,%.1f,%.1f) look=(%.1f,%.1f,%.1f) fov=%.1f\n",
+                        sh.id.c_str(), sh.t0, sh.t1,
+                        sh.fromPos.x, sh.fromPos.y, sh.fromPos.z,
+                        sh.fromTarget.x, sh.fromTarget.y, sh.fromTarget.z, sh.vfov);
+            }
         }
     }
     // If draft JSON uses camera_presets_gltf only, synthesize a few shots so we still move.
@@ -191,15 +459,19 @@ float CinematicPlayer::sampleMusicClock(Audio& audio, float dt) {
     const float wall = (float)GetTime();
     float tMusic = audio.cinematicMusicTime();
     if (!musicStarted_) {
+        audio.music("");  // kill title/menu loop so it can't fight the intro stream
         audio.cinematicMusicStart(musicPath_);
         musicStarted_ = true;
         lastMusicT_ = 0;
         lastWall_ = wall;
         return 0.f;
     }
-    // Predict between buffer updates; re-anchor if drift > 40 ms.
-    float predicted = lastMusicT_ + (wall - lastWall_);
-    if (std::fabs(predicted - tMusic) > 0.040f) predicted = tMusic;
+    // Prefer the real stream clock; only predict briefly if the callback stalled.
+    float predicted = tMusic;
+    if (tMusic <= 0.f && lastMusicT_ > 0.f)
+        predicted = lastMusicT_ + std::max(0.f, wall - lastWall_);
+    else if (std::fabs((lastMusicT_ + (wall - lastWall_)) - tMusic) < 0.080f)
+        predicted = lastMusicT_ + (wall - lastWall_);  // smooth sub-buffer
     if (predicted < lastMusicT_) predicted = lastMusicT_;  // never go backwards
     lastMusicT_ = predicted;
     lastWall_ = wall;
@@ -232,10 +504,52 @@ Camera3D CinematicPlayer::cameraAt(float t) const {
     c.position = Vector3Lerp(sh->fromPos, sh->toPos, u);
     c.target = Vector3Lerp(sh->fromTarget, sh->toTarget, u);
     c.fovy = sh->vfov > 1.f ? sh->vfov : 45.f;
-    // Guard: zero poses → keep hangar default
+    // Guard: zero poses → hangar default.
     if (Vector3LengthSqr(c.position) < 1e-6f && Vector3LengthSqr(c.target) < 1e-6f) {
         c.position = {-130.f, -68.5f, 80.f};
         c.target = {-130.f, -69.f, 18.f};
+    }
+    // Keep authored flybys. Only nudge if the lens is clearly buried in the hull AABB
+    // (skim poses graze plating — soft push, don't replace with a sphere orbit).
+    if (hullBoundsOk_ && t >= 17.f && t < 132.f) {
+        const Vector3& bmin = hullBounds_.min;
+        const Vector3& bmax = hullBounds_.max;
+        const bool buried =
+            c.position.x > bmin.x + 25.f && c.position.x < bmax.x - 25.f &&
+            c.position.y > bmin.y + 25.f && c.position.y < bmax.y - 25.f &&
+            c.position.z > bmin.z + 25.f && c.position.z < bmax.z - 25.f;
+        if (buried)
+            c.position = pushOutsideHull(c.position, hullBounds_, 12.f);
+    }
+    // Hangar approach (S13): keep lens outside the hangar AABB before the pad lockoff.
+    if (hangarBoundsOk_ && t >= 132.f && t < 137.86f) {
+        const float standoff = 120.f;
+        const Vector3& bmin = hangarBounds_.min;
+        const Vector3& bmax = hangarBounds_.max;
+        const bool inside =
+            c.position.x > bmin.x && c.position.x < bmax.x &&
+            c.position.y > bmin.y && c.position.y < bmax.y &&
+            c.position.z > bmin.z && c.position.z < bmax.z;
+        if (inside) {
+            const float x = std::clamp(c.position.x, bmin.x + 10.f, bmax.x - 10.f);
+            const float y = std::clamp(c.position.y, bmin.y + 10.f, bmax.y - 10.f);
+            // Hangar mouth faces +Z in the timeline (look toward z=110 from z=420).
+            c.position = {x, y, bmax.z + standoff};
+            c.target = {-130.f, 0.f, bmax.z};
+        }
+    }
+    // Pad / warp cams are inside the bay — keep a clearance bubble from hangar walls/floor
+    // so "HANGAR BAY" decals don't near-plane stretch.
+    if (hangarBoundsOk_ && t >= 137.86f && t < 164.f) {
+        const float clear = 35.f;
+        const Vector3& bmin = hangarBounds_.min;
+        const Vector3& bmax = hangarBounds_.max;
+        if (c.position.x < bmin.x + clear) c.position.x = bmin.x + clear;
+        if (c.position.x > bmax.x - clear) c.position.x = bmax.x - clear;
+        if (c.position.y < bmin.y + clear) c.position.y = bmin.y + clear;
+        if (c.position.y > bmax.y - clear) c.position.y = bmax.y - clear;
+        if (c.position.z < bmin.z + clear) c.position.z = bmin.z + clear;
+        if (c.position.z > bmax.z - clear) c.position.z = bmax.z - clear;
     }
     return c;
 }
@@ -259,6 +573,15 @@ Matrix CinematicPlayer::stacyWorldXf(float t) const {
 void CinematicPlayer::update(float dt, Audio& audio) {
     if (!loaded_ || done_) return;
     t_ = sampleMusicClock(audio, dt);
+
+    // Warm streams ahead of first use (hull ~18 s, ship ~144 s, hangar ~132 s, Stacy ~164 s).
+    if (t_ >= 100.f && hangarStream_.state.load() == 0)
+        kickStream(hangarStream_, "hangar", "star_cruiser/game_export/LVL_HANGAR_LOD1.glb", nullptr);
+    if (t_ >= 150.f && !stacyKickTried_) {
+        stacyKickTried_ = true;
+        kickStream(stacyStream_, "stacy", "characters/stacy/stacy_mixamo.glb", nullptr);
+    }
+    pumpStreams();
 
     // Seek debug
     if (const char* seek = getenv("INTRO_T")) {
@@ -305,33 +628,65 @@ void CinematicPlayer::update(float dt, Audio& audio) {
     }
 }
 
-void CinematicPlayer::drawStars(const Camera3D& cam) const {
-    // Sparse dark starfield (avg luminance kept low). Deterministic.
-    BeginMode3D(cam);
-    ClearBackground({2, 2, 4, 255});
-    rlDisableDepthTest();
-    for (int i = 0; i < 600; i++) {
-        // Hash → direction
-        const unsigned h = (unsigned)(i * 2654435761u);
-        const float u = ((h & 0xffff) / 65535.f) * 6.28318f;
-        const float v = (((h >> 16) & 0xffff) / 65535.f) * 3.14159f;
-        const float r = 800.f;
-        Vector3 p = {r * sinf(v) * cosf(u), r * cosf(v), r * sinf(v) * sinf(u)};
-        p = Vector3Add(cam.position, p);
-        const unsigned bri = 40 + (h % 80);
-        DrawSphereWires(p, 0.35f, 2, 2, {(unsigned char)bri, (unsigned char)bri, (unsigned char)(bri + 10), 255});
-        DrawPoint3D(p, {(unsigned char)bri, (unsigned char)bri, (unsigned char)(bri + 15), 255});
+void CinematicPlayer::applyCineMaterials(Model& model) {
+    if (!cineShOk_) {
+        cineSh_ = LoadShaderFromMemory(CINE_VS, CINE_FS);
+        cineShOk_ = cineSh_.id > 0;
+        if (cineShOk_) {
+            cineSh_.locs[SHADER_LOC_VERTEX_POSITION] = GetShaderLocationAttrib(cineSh_, "vertexPosition");
+            cineSh_.locs[SHADER_LOC_VERTEX_TEXCOORD01] = GetShaderLocationAttrib(cineSh_, "vertexTexCoord");
+            cineSh_.locs[SHADER_LOC_VERTEX_NORMAL] = GetShaderLocationAttrib(cineSh_, "vertexNormal");
+            cineSh_.locs[SHADER_LOC_MATRIX_MVP] = GetShaderLocation(cineSh_, "mvp");
+            cineSh_.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocation(cineSh_, "matModel");
+            cineSh_.locs[SHADER_LOC_MATRIX_NORMAL] = GetShaderLocation(cineSh_, "matNormal");
+            cineSh_.locs[SHADER_LOC_COLOR_DIFFUSE] = GetShaderLocation(cineSh_, "colDiffuse");
+            cineSh_.locs[SHADER_LOC_MAP_DIFFUSE] = GetShaderLocation(cineSh_, "texture0");
+            locAmb_ = GetShaderLocation(cineSh_, "amb");
+            locL0_ = GetShaderLocation(cineSh_, "light0");
+            locL1_ = GetShaderLocation(cineSh_, "light1");
+            locL2_ = GetShaderLocation(cineSh_, "light2");
+            locLC_ = GetShaderLocation(cineSh_, "lightCol");
+            fprintf(stderr, "CINEMATIC dark-space shader ok\n");
+        } else {
+            fprintf(stderr, "CINEMATIC dark-space shader FAILED\n");
+        }
     }
-    rlEnableDepthTest();
-    EndMode3D();
+    if (!cineShOk_) return;
+    for (int i = 0; i < model.materialCount; i++) {
+        model.materials[i].shader = cineSh_;
+        // Pull flat untextured plates down so they don't read as studio-lit plastic.
+        Color& c = model.materials[i].maps[MATERIAL_MAP_DIFFUSE].color;
+        c.r = (unsigned char)std::min(255, (int)c.r * 2 / 3);
+        c.g = (unsigned char)std::min(255, (int)c.g * 2 / 3);
+        c.b = (unsigned char)std::min(255, (int)c.b * 2 / 3);
+    }
+}
+
+void CinematicPlayer::bindCineLights(const Camera3D& cam) const {
+    if (!cineShOk_) return;
+    // Tiny void fill + three amber emergency points along the cruiser (timeline cues).
+    const float amb = 0.035f;
+    const Vector3 l0 = {-900.f, 40.f, 180.f};
+    const Vector3 l1 = {-400.f, 80.f, -160.f};
+    const Vector3 l2 = {200.f, 30.f, 140.f};
+    const Vector3 lcol = {1.15f, 0.55f, 0.22f};  // amber emergency
+    SetShaderValue(cineSh_, locAmb_, &amb, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(cineSh_, locL0_, &l0, SHADER_UNIFORM_VEC3);
+    SetShaderValue(cineSh_, locL1_, &l1, SHADER_UNIFORM_VEC3);
+    SetShaderValue(cineSh_, locL2_, &l2, SHADER_UNIFORM_VEC3);
+    SetShaderValue(cineSh_, locLC_, &lcol, SHADER_UNIFORM_VEC3);
+    (void)cam;
 }
 
 void CinematicPlayer::drawCredits(float W, float H, float t) const {
+    // Ultrawide: W/2.39 can exceed H → clamp picH so credits stay on-screen.
     const float letter = 2.39f;
-    const float viewH = W / letter;
-    const float bar = std::max(0.f, (H - viewH) * 0.5f);
-    const float safeX = W * 0.06f;
-    const float safeY = bar + viewH * 0.72f;
+    const float picH = std::min(H, W / letter);
+    const float bar = std::max(0.f, (H - picH) * 0.5f);
+    const float safeX = W * 0.05f;
+    // Lower third of the picture (not under letterbox bars).
+    const float safeY = bar + picH * 0.72f;
+    const float s = H / 1080.f;
     for (const auto& c : credits_) {
         if (t < c.t0 || t > c.t1) continue;
         float a = 1.f;
@@ -339,23 +694,72 @@ void CinematicPlayer::drawCredits(float W, float H, float t) const {
         if (t < c.t0 + fi) a = (t - c.t0) / fi;
         if (t > c.t1 - fo) a = (c.t1 - t) / fo;
         a = a < 0.f ? 0.f : (a > 1.f ? 1.f : a);
-        Color col = {230, 235, 240, (unsigned char)(a * 0.9f * 255)};
-        const int sz = (int)(H * 0.028f);
-        if (fontOk_) {
-            DrawTextEx(font_, c.line1.c_str(), {safeX, safeY}, (float)sz, 1.f, col);
-            if (!c.line2.empty()) DrawTextEx(font_, c.line2.c_str(), {safeX, safeY + sz * 1.25f}, (float)sz * 0.85f, 1.f, col);
-        } else {
-            DrawText(c.line1.c_str(), (int)safeX, (int)safeY, sz, col);
-        }
+        if (a < 0.02f) continue;
+        const bool title = (c.line1 == "U11 STARFIGHTER");
+        const float sz = (title ? 42.f : 28.f) * s;
+        // Soft scrim so hull plating can't wash the type out.
+        DrawRectangle((int)(safeX - 12.f * s), (int)(safeY - 10.f * s),
+                      (int)(W * 0.55f), (int)(sz * (c.line2.empty() ? 1.6f : 2.9f) + 20.f * s),
+                      Fade(BLACK, 0.55f * a));
+        // ui::captionL = same Oxanium path as menus/SKIP (proven after 3D).
+        ui::captionL(c.line1.c_str(), safeX, safeY, sz, s, RAYWHITE, 0.95f * a);
+        if (!c.line2.empty())
+            ui::captionL(c.line2.c_str(), safeX, safeY + sz * 1.35f, sz * 0.85f, s, RAYWHITE, 0.95f * a);
     }
 }
 
 void CinematicPlayer::drawLetterbox(float W, float H) const {
     const float letter = 2.39f;
-    const float viewH = W / letter;
-    const float bar = std::max(0.f, (H - viewH) * 0.5f);
+    const float picH = std::min(H, W / letter);
+    const float bar = std::max(0.f, (H - picH) * 0.5f);
+    if (bar < 1.f) return;
     DrawRectangle(0, 0, (int)W, (int)bar, BLACK);
     DrawRectangle(0, (int)(H - bar), (int)W, (int)bar + 2, BLACK);
+}
+
+void CinematicPlayer::drawPerfHud(float W, float H) const {
+    (void)W;
+    (void)H;
+    const int fps = GetFPS();
+    int vramTotalMiB = -1, vramAvailMiB = -1, vramUsedMiB = -1;
+    // NVIDIA: dedicated + current available (KB). Used ≈ total - available.
+    {
+        GLint ded = 0, avail = 0;
+        glGetIntegerv(GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX, &ded);
+        glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, &avail);
+        GLenum err = glGetError();
+        if (err == GL_NO_ERROR && ded > 0) {
+            vramTotalMiB = ded / 1024;
+            vramAvailMiB = avail / 1024;
+            vramUsedMiB = (ded - avail) / 1024;
+        }
+    }
+    if (vramTotalMiB < 0) {
+        // AMD ATI_meminfo: Texture free memory [0]=total free, KB
+        GLint texFree[4] = {};
+        glGetIntegerv(GL_TEXTURE_FREE_MEMORY_ATI, texFree);
+        if (glGetError() == GL_NO_ERROR && texFree[0] > 0) {
+            vramAvailMiB = texFree[0] / 1024;
+        }
+    }
+
+    const Camera3D cam = cameraAt(t_);
+    char line1[160];
+    if (vramUsedMiB >= 0)
+        std::snprintf(line1, sizeof(line1), "FPS %d  VRAM %d/%d MiB", fps, vramUsedMiB, vramTotalMiB);
+    else if (vramAvailMiB >= 0)
+        std::snprintf(line1, sizeof(line1), "FPS %d  VRAM free %d MiB", fps, vramAvailMiB);
+    else
+        std::snprintf(line1, sizeof(line1), "FPS %d  VRAM n/a", fps);
+
+    const char* line2 = TextFormat("t=%.1f  hull=%d hangar=%d  cam=(%.0f,%.0f,%.0f)",
+                                   t_, lastHullDraws_, lastHangarDraws_,
+                                   cam.position.x, cam.position.y, cam.position.z);
+    // Top-left, always on (ultrawide has no letterbox bars).
+    const int hx = 16, hy = 16;
+    DrawRectangle(hx - 8, hy - 8, 520, 56, Fade(BLACK, 0.75f));
+    DrawText(line1, hx, hy, 24, fps < 30 ? ORANGE : LIME);
+    DrawText(line2, hx, hy + 28, 18, RAYWHITE);
 }
 
 void CinematicPlayer::draw(float W, float H) const {
@@ -363,16 +767,39 @@ void CinematicPlayer::draw(float W, float H) const {
     const float t = t_;
     const Camera3D cam = cameraAt(t);
 
-    drawStars(cam);
-
+    ClearBackground({1, 1, 3, 255});
+    // Screen-space starfield (DrawPoint3D / 1px dots died on MSAA ultrawide — use fat 2D rects).
+    {
+        const int n = 900;
+        for (int i = 0; i < n; i++) {
+            const unsigned h = (unsigned)(i * 2654435761u + 0x9e3779b9u);
+            const float x = ((h & 0xffff) / 65535.f) * W;
+            const float y = (((h >> 16) & 0xffff) / 65535.f) * H;
+            const int bri = 120 + (int)(h % 135);
+            const int sz = ((h & 15) == 0) ? 3 : (((h & 3) == 0) ? 2 : 1);
+            DrawRectangle((int)x, (int)y, sz, sz,
+                          {(unsigned char)bri, (unsigned char)bri, (unsigned char)std::min(255, bri + 35), 255});
+        }
+        rlDrawRenderBatchActive();  // flush stars before 3D so they stay as the backdrop
+    }
+    // Flybys need a sane near plane, not a 20 m wall.
+    const double nearClip = (t >= 132.f) ? 8.0 : 5.0;
+    rlSetClipPlanes(nearClip, 25000.0);
     BeginMode3D(cam);
-    // Local lights only — no sun. Dim emissive stand-in: unlit models as-is.
-    if (t >= 8.45f && hullOk_ && t < 145.f) {
+    bindCineLights(cam);
+    // Full DrawModel. Cut outer hull when hangar starts — pad cams live inside the bay.
+    if (t >= 17.9f && hullOk_ && hullBoundsOk_ && t < 132.f) {
         DrawModel(hull_, {0, 0, 0}, 1.f, WHITE);
+        lastHullDraws_ = hull_.meshCount;
+    } else {
+        lastHullDraws_ = 0;
     }
     if (t >= 132.f && hangarOk_) {
         Color tint = bayLightsOn_ ? WHITE : Color{20, 20, 24, 255};
         DrawModel(hangar_, {0, 0, 0}, 1.f, tint);
+        lastHangarDraws_ = hangar_.meshCount;
+    } else {
+        lastHangarDraws_ = 0;
     }
     // Ship on landing path (simplified): from 143.9 onward
     if (shipOk_ && t >= 143.9f) {
@@ -407,15 +834,19 @@ void CinematicPlayer::draw(float W, float H) const {
         DrawSphere(lampPos, 0.08f, {255, 230, 180, 255});
     }
     EndMode3D();
+    rlSetClipPlanes(RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+    // Cine mesh shader must not leak into 2D type.
+    EndShaderMode();
+    rlDrawRenderBatchActive();
 
-    drawCredits(W, H, t);
     drawLetterbox(W, H);
-    DrawText("SKIP >>", (int)(W - 140), 20, 24, Fade(RAYWHITE, 0.7f));
+    // Credits after letterbox so type sits in the picture safe area, not under bars.
+    drawCredits(W, H, t);
+    ui::captionL("SKIP >>", W - 140.f, 20.f, 24.f, H / 1080.f, RAYWHITE, 0.7f);
 
     if (getenv("INTRO_DEBUG_HANDOFF") && done_) {
         DrawText("GAMEPLAY STARTS HERE", 40, (int)H / 2, 28, RAYWHITE);
     }
-    if (getenv("INTRO_SHOW_CLOCK")) {
-        DrawText(TextFormat("t=%.2f strands=%d", t, stacy_ && stacy_->hasStrands() ? 1 : 0), 16, 16, 20, GREEN);
-    }
+    // Always show FPS/VRAM during the intro (play pack sets INTRO_SHOW_CLOCK; keep HUD either way).
+    drawPerfHud(W, H);
 }

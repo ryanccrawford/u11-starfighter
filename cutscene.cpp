@@ -119,9 +119,17 @@ void Cutscene::update(float dt, Audio& audio) {
     for (auto& a : actors_) a.t = std::fmin(a.t + dt, a.dur);
     bool tap = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER);
     Step& st = steps_[idx_];
-    // SKIP button: top-right corner (also Esc during cinematic)
-    if ((IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && GetMouseX() > GetScreenWidth() - 160 && GetMouseY() < 70) ||
-        (st.type == "cinematic" && IsKeyPressed(KEY_ESCAPE))) {
+    // Cinematic: Esc / Space / Enter / SKIP corner — skip anytime after 0.5 s (avoid accidental click on boot).
+    const bool skipCorner = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && GetMouseX() > GetScreenWidth() - 160 && GetMouseY() < 70;
+    if (st.type == "cinematic" && t_ > 0.5f &&
+        (skipCorner || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER))) {
+        if (talk_) talk_->stop();
+        audio.cinematicMusicStop(0.3f);
+        audio.voiceDuck(false);
+        cinematic_.reset();
+        done_ = true; return;
+    }
+    if (skipCorner) {
         if (talk_) talk_->stop();
         audio.cinematicMusicStop(0.3f);
         audio.voiceDuck(false);
@@ -164,6 +172,11 @@ void Cutscene::update(float dt, Audio& audio) {
 }
 
 void Cutscene::draw(float W, float H, float s, const Texture2D& glow) const {
+    // Cinematic owns the full frame (no title nebula under it — that caused stars/pause/stars flashing).
+    if (!done_ && cinematic_ && steps_[idx_].type == "cinematic") {
+        cinematic_->draw(W, H);
+        return;
+    }
     Vector2 off{};
     if (shake_ > 0) off = {frand(-1, 1) * shake_ * 25 * s, frand(-1, 1) * shake_ * 25 * s};
     ClearBackground(bgColor_);
@@ -173,10 +186,6 @@ void Cutscene::draw(float W, float H, float s, const Texture2D& glow) const {
         BeginBlendMode(BLEND_ADDITIVE);
         DrawTexturePro(glow, {0, 0, (float)glow.width, (float)glow.height}, {W * 0.6f + off.x, H * 0.4f + off.y, W, H}, {W / 2, H / 2}, 0, Fade(bgColor_.r + bgColor_.g + bgColor_.b > 60 ? bgColor_ : Color{60, 80, 200, 255}, 0.5f));
         EndBlendMode();
-    }
-    if (!done_ && cinematic_ && steps_[idx_].type == "cinematic") {
-        cinematic_->draw(W, H);
-        return;
     }
     const bool closeUp = !done_ && talk_ && steps_[idx_].type == "character";
     if (closeUp) {   // t400: real-time 3D talking close-up; the title banner and the ships wait for the next steps
